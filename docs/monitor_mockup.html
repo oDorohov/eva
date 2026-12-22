@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>EVA — дашборд мониторинга обучения (макет)</title>
+<body style="margin:0;background:#15181c;color:#e8eaed;font-family:Segoe UI,sans-serif">
+<div style="display:flex;align-items:center;gap:18px;padding:10px 16px;background:#1d2126;border-bottom:1px solid #2c3138">
+  <b style="font-size:18px">EVA · мониторинг обучения</b>
+  <span style="color:#9aa0a6">run 2026-12-22_21-40 · seed 7</span>
+  <span style="background:#2b3a2f;color:#8ee9a0;border-radius:4px;padding:2px 8px">стадия: balance</span>
+  <span style="color:#9aa0a6">update 128 · время 00:42:13</span>
+  <span style="margin-left:auto;color:#9aa0a6">127.0.0.1:8766</span>
+</div>
+
+<div style="display:flex;gap:10px;padding:10px 16px;flex-wrap:wrap">
+  <button style="padding:6px 14px;background:#2d333b;color:#e8eaed;border:1px solid #444c56;border-radius:6px">Пауза</button>
+  <button style="padding:6px 14px;background:#2d333b;color:#e8eaed;border:1px solid #444c56;border-radius:6px">Продолжить</button>
+  <button style="padding:6px 14px;background:#3b2d2d;color:#f0b4b4;border:1px solid #564444;border-radius:6px">Стоп (+save)</button>
+  <button style="padding:6px 14px;background:#2d333b;color:#e8eaed;border:1px solid #444c56;border-radius:6px">Save checkpoint…</button>
+  <button style="padding:6px 14px;background:#2d3a4a;color:#a8d1ff;border:1px solid #44566b;border-radius:6px">Смотреть демо</button>
+  <select style="padding:6px;background:#2d333b;color:#e8eaed;border:1px solid #444c56;border-radius:6px">
+    <option>ckpt_512.pt (текущий)</option><option>ckpt_256.pt</option><option>ckpt_128.pt</option>
+  </select>
+  <span style="margin-left:auto;color:#8ee9a0">обучение: идёт · 64 среды · 50 Гц политика</span>
+</div>
+
+<div style="display:flex;gap:12px;padding:0 16px 16px">
+  <!-- 3D окно -->
+  <div style="flex:0 0 340px;background:#000;border:1px solid #2c3138;border-radius:8px;position:relative;height:420px">
+    <div style="position:absolute;top:8px;left:10px;font-size:12px;color:#8ee9a0;font-family:monospace">
+      stage=balance | reward(20)=−18.4 | falls=3 | src=train | viewer 30 Hz
+    </div>
+    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#5b6975;text-align:center;font-size:13px">
+      нативное 3D-окно MuJoCo<br>(отдельное окно на машине обучения)<br><br>
+      здесь — EVA в выбранной среде<br>или в демо-среде (клавиша Tab)
+    </div>
+    <div style="position:absolute;bottom:8px;left:10px;font-size:11px;color:#5b6975">
+      Tab — train/demo · F — оверлей · клавиши вьюера как в view_body
+    </div>
+  </div>
+
+  <!-- графики -->
+  <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    <div style="background:#1d2126;border:1px solid #2c3138;border-radius:8px;padding:10px">
+      <div style="font-size:13px;margin-bottom:6px">Reward (rolling mean 20 эп.)</div>
+      <canvas id="c1" width="420" height="130"></canvas>
+    </div>
+    <div style="background:#1d2126;border:1px solid #2c3138;border-radius:8px;padding:10px">
+      <div style="font-size:13px;margin-bottom:6px">Успех стадии balance (доля эпизодов)</div>
+      <canvas id="c2" width="420" height="130"></canvas>
+    </div>
+    <div style="background:#1d2126;border:1px solid #2c3138;border-radius:8px;padding:10px">
+      <div style="font-size:13px;margin-bottom:6px">Время удержания равновесия, с</div>
+      <canvas id="c3" width="420" height="130"></canvas>
+    </div>
+    <div style="background:#1d2126;border:1px solid #2c3138;border-radius:8px;padding:10px">
+      <div style="font-size:13px;margin-bottom:6px">Падения за update</div>
+      <canvas id="c4" width="420" height="130"></canvas>
+    </div>
+  </div>
+</div>
+
+<div style="display:flex;gap:12px;padding:0 16px 16px">
+  <div style="flex:1;background:#1d2126;border:1px solid #2c3138;border-radius:8px;padding:10px">
+    <div style="font-size:13px;margin-bottom:6px">Прогресс обучения</div>
+    <div style="font-size:13px;color:#9aa0a6">balance: цель 20 с без падения — лучший эпизод 11.4 с (эп. 1210)</div>
+    <div style="background:#2d333b;height:10px;border-radius:5px;margin-top:8px"><div style="width:57%;height:10px;background:#8ee9a0;border-radius:5px"></div></div>
+    <div style="font-size:12px;color:#5b6975;margin-top:6px">checkpoint'ов сохранено: 3 · следующий ckpt на update 256</div>
+  </div>
+  <div style="flex:1;background:#1d2126;border:1px solid #2c3138;border-radius:8px;padding:10px;font-size:12px;font-family:monospace;color:#9aa0a6">
+    <div style="font-size:13px;font-family:inherit;color:#e8eaed;margin-bottom:6px">Журнал событий</div>
+    21:41:02 stage balance · эпизод 1209 · fall #3<br>
+    21:40:47 save ckpt_512.pt (по запросу)<br>
+    21:39:58 demo: остановлено (checkpoint ckpt_256.pt)<br>
+    21:38:20 best episode balance: 10.9 с<br>
+    21:36:04 update 120 · reward(20)=−21.7
+  </div>
+</div>
+
+<script>
+function rnd(seed){let s=seed;return()=> (s=(s*1103515245+12345)%2147483648)/2147483648;}
+function line(id, pts, color, fill){
+  const c=document.getElementById(id), x=c.getContext('2d');
+  const W=c.width,H=c.height, mn=Math.min(...pts), mx=Math.max(...pts);
+  x.clearRect(0,0,W,H);
+  x.strokeStyle='#2c3138';x.beginPath();x.moveTo(0,H-20);x.lineTo(W,H-20);x.stroke();
+  x.strokeStyle=color;x.lineWidth=2;x.beginPath();
+  pts.forEach((v,i)=>{const px=i/(pts.length-1)*W;const py=H-20-(v-mn)/(mx-mn+1e-9)*(H-34);
+    i?x.lineTo(px,py):x.moveTo(px,py);});
+  x.stroke();
+  if(fill){x.lineTo(W,H-20);x.lineTo(0,H-20);x.closePath();x.fillStyle=fill;x.fill();}
+}
+function bars(id, pts, color){
+  const c=document.getElementById(id), x=c.getContext('2d');
+  const W=c.width,H=c.height, mx=Math.max(...pts)||1;
+  x.clearRect(0,0,W,H);
+  pts.forEach((v,i)=>{const bw=W/pts.length-2;const bh=v/mx*(H-34);
+    x.fillStyle=color;x.fillRect(i*(W/pts.length)+1,H-20-bh,bw,bh);});
+}
+let r=rnd(7);let rew=[];let v=-60;for(let i=0;i<60;i++){v+= (r()-0.42)*4;rew.push(v);}
+let succ=[];for(let i=0;i<60;i++){succ.push(Math.max(0,Math.min(1,(i/60)*0.7+(r()-0.5)*0.15)));}
+let bal=[];for(let i=0;i<60;i++){bal.push(Math.max(0,(i/60)*12+(r()-0.5)*2));}
+let falls=[];for(let i=0;i<60;i++){falls.push(Math.max(0,Math.round(8-(i/60)*6+(r()-0.5)*3)));}
+line('c1',rew,'#a8d1ff','rgba(168,209,255,0.12)');
+line('c2',succ,'#8ee9a0','rgba(142,233,160,0.12)');
+line('c3',bal,'#e9d38e','rgba(233,211,142,0.12)');
+bars('c4',falls,'#f0b4b4');
+</script>
+</html>
