@@ -14,6 +14,7 @@
     R                   — сброс: тело снова стоит
     P                   — толчок в корпус (возмущение)
     H                   — приводы: удержание позы / свободное падение
+    G                   — следующий жест кисти (по кругу библиотеки)
     Esc / закрыть окно  — выход
 
 Режимы:
@@ -40,6 +41,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 
 import mujoco  # noqa: E402
 import mujoco.viewer  # noqa: E402
+from body.gestures import GESTURE_ORDER, gesture_to_targets  # noqa: E402
 from sim.env import EvaBodyEnv, JOINT_NAMES  # noqa: E402
 
 # GLFW-коды клавиш (key_callback получает их напрямую).
@@ -47,6 +49,7 @@ KEY_SPACE = 32
 KEY_R = 82
 KEY_P = 80
 KEY_H = 72
+KEY_G = 71
 
 PUSH_FORCE_N = 150.0        # сила толчка в корпус, Н
 PUSH_DURATION_S = 0.2       # длительность толчка, с
@@ -63,6 +66,7 @@ class ViewerApp:
         self._kp0 = self.env.model.actuator_gainprm[:, 0].copy()
         self.hold = True          # True: приводы держат позу; False: свободное тело
         self.paused = False
+        self.gesture_idx = 0      # текущий жест из GESTURE_ORDER
         self.action: str | None = None   # команда из окна, обрабатывается в цикле
         self._push_left = 0
         self._chest = mujoco.mj_name2id(
@@ -79,16 +83,23 @@ class ViewerApp:
             self.action = "push"
         elif key == KEY_H:
             self.action = "hold"
+        elif key == KEY_G:
+            self.action = "gesture"
+
+    def current_gesture(self) -> str:
+        return GESTURE_ORDER[self.gesture_idx]
 
     def controller_step(self) -> None:
         """Управляющие воздействия текущего кадра.
 
-        Этап 2: HOLD — удержание поза покоя; FREE — приводы обесточены.
+        HOLD — приводы держат текущий жест (или позу покоя);
+        FREE — приводы обесточены.
         Этап 3: здесь будет вызов обученной политики (наблюдение -> действие).
         """
         if self.hold:
             self.env.model.actuator_gainprm[:, 0] = self._kp0
-            self.env.set_targets(np.zeros(len(JOINT_NAMES)))
+            name = self.current_gesture()
+            self.env.set_targets(gesture_to_targets(name))
         else:
             self.env.model.actuator_gainprm[:, 0] = 0.0
 
@@ -99,7 +110,8 @@ class ViewerApp:
             self.paused = not self.paused
         elif a == "reset":
             env.reset(stand=True)
-            env.set_targets(np.zeros(len(JOINT_NAMES)))
+            self.gesture_idx = 0
+            env.set_targets(gesture_to_targets(self.current_gesture()))
             self._push_left = 0
             self.hold = True
         elif a == "push":
@@ -107,6 +119,8 @@ class ViewerApp:
             self._push_left = int(PUSH_DURATION_S * 120)
         elif a == "hold":
             self.hold = not self.hold
+        elif a == "gesture":
+            self.gesture_idx = (self.gesture_idx + 1) % len(GESTURE_ORDER)
 
     # --- статус ----------------------------------------------------------------
     def status(self) -> tuple[str, str]:
@@ -114,8 +128,9 @@ class ViewerApp:
         left = (f"t = {env.data.time:6.1f} c   tаз h = {env.pelvis_height():.2f} m   "
                 f"{'ПАЛ' if env.is_fallen() else 'СТОИТ'}")
         right = (f"режим: {'HOLD (приводы)' if self.hold else 'FREE (гравитация)'}   "
+                 f"жест: {self.current_gesture()}   "
                  f"{'ПАУЗА' if self.paused else 'СИМУЛЯЦИЯ'}\n"
-                 "Пробел — пауза | R — сброс | P — толчок | H — режим приводов")
+                 "Пробел — пауза | R — сброс | P — толчок | H — приводы | G — жест")
         return left, right
 
 

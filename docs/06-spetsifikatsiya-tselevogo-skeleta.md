@@ -246,19 +246,20 @@ palm 0.5 / prox 0.3 / dist 0.2):
 | spine_flex/lat/twist, chest_flex/lat/twist (6) | Spine, Chest (+UpperChest — резерв) | точный: кватернион кости декомпозируется на 3 оси в фиксированном порядке |
 | neck_flex/lat/yaw (3) | Neck | точный (3 оси одной ноды) |
 | shoulder_flex/abd (4) | UpperArm | точный |
-| shoulder_rot (2) | twist ноды UpperArm | approximate |
+| shoulder_rot (2) | twist ноды UpperArm | точный (probe: рассогласование осей 0.00°) |
 | elbow (2) | LowerArm | точный |
 | forearm_rot (2) | **кости VRM нет** | нет источника: задаётся только политикой/Behavior Engine; в RetargetMap запись `source: none` |
 | wrist_flex/dev (4) | Hand (leftHand/rightHand) | точный (2 оси поворота ноды) |
 | {p}_mcp_flex, {p}_pip_flex (8+8) | {p}Proximal, {p}Intermediate | точный |
-| {p}_mcp_abd (8) | twist ноды {p}Proximal | approximate |
-| thumb_cmc/mcp/ip (6) | ThumbProximal/Intermediate/Distal | cmc approximate (композит), mcp/ip точный |
+| {p}_mcp_abd (8) | twist ноды {p}Proximal | точный (probe: 0.00°) |
+| thumb_cmc (2) | ThumbProximal | точный (ось 0,−1,0; probe: 0.00°) |
+| thumb_mcp/ip (4) | ThumbIntermediate/Distal | approximate (кости VRM diagonальны: рассогласование 30–41°, монотонность сохранена) |
 | {p}Distal-фаланги кончиков (4) | {p}Distal | без физического сустава (резерв под будущий DIP) |
 | hip_flex/abd/rot, knee, ankle (10) | UpperLeg, LowerLeg, Foot | точный (как в Этапе 2) |
 | toe (2) | Toes (leftToes/rightToes) | точный |
 
-Баланс: 63 из 65 суставов имеют источник в VRM (из них 12 approximate:
-shoulder_rot×2, mcp_abd×8, thumb_cmc×2), 2 (forearm_rot) — без источника.
+Баланс: 63 из 65 суставов имеют источник в VRM (из них 4 approximate:
+thumb_mcp×2, thumb_ip×2), 2 (forearm_rot) — без источника.
 Не использованные кости VRM: Eyes×2, Left/RightShoulder (ключицы — в нашей
 модели плечо крепится к chest), UpperChest (резерв), {p}Distal×4 (резерв).
 RetargetMap расширяется записями с полем `accuracy: exact|approximate|none`;
@@ -328,7 +329,7 @@ RetargetMap (physical → visual): повороты костей VRM для от
    новой модели (§ 8.2).
 5. Архитектура жестов — единый контур через `env.set_targets` (§ 7).
 6. Аудит 65 суставов против VRM выполнен (§ 6): 63 источника, из них
-   12 approximate, 2 без источника (forearm_rot).
+   4 approximate (thumb_mcp×2, thumb_ip×2), 2 без источника (forearm_rot).
 7. Self-collision пальцев (§ 4): цепочные соседние пары — маски; соседние
    фаланги одного пальца — 10 точечных `<exclude>` (маска группы FING их
    отключить не может); столкновения разных пальцев и пальцев с ладонью

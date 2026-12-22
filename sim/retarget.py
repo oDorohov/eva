@@ -18,9 +18,10 @@ VRM 0.x, VRoid) с физическим MJCF-телом (body/humanoid.xml).
 (сравнение векторов поворота rotvec) — это не зависит от пропорций тел.
 
 Конвертеры:
-  vrm_pose_to_targets(pose)  — поза VRM {кость: {ось: угол}} -> 19 целей MJCF
-  targets_to_vrm_pose(t)     — 19 целей -> повороты костей VRM
-Обе карты взаимно обратны на пересечении отображённых осей.
+  vrm_pose_to_targets(pose)  — поза VRM {кость: {ось: угол}} -> 65 целей MJCF
+  targets_to_vrm_pose(t)     — 65 целей -> повороты костей VRM
+Обе карты взаимно обратны на пересечении отображённых осей; записи с
+accuracy="none" (forearm_rot) в VRM-карту не отображаются.
 """
 from __future__ import annotations
 
@@ -122,6 +123,12 @@ VRM_PARENTS = {
     "leftFoot": "leftLowerLeg", "rightFoot": "rightLowerLeg",
     "leftToes": "leftFoot", "rightToes": "rightFoot",
 }
+# пальцевые цепи VRM 0.x (Proximal/Intermediate/Distal на каждый палец)
+for _side in ("left", "right"):
+    for _f in ("Thumb", "Index", "Middle", "Ring", "Little"):
+        VRM_PARENTS[f"{_side}{_f}Proximal"] = f"{_side}Hand"
+        VRM_PARENTS[f"{_side}{_f}Intermediate"] = f"{_side}{_f}Proximal"
+        VRM_PARENTS[f"{_side}{_f}Distal"] = f"{_side}{_f}Intermediate"
 
 
 def load_vrm_rest_positions(vrm_path: str) -> dict:
@@ -203,29 +210,83 @@ def vrm_fk(rest: dict, rotations: dict, ee_nodes: list) -> dict:
 # ---------------------------------------------------------------------------
 # Карта ретаргетинга (axis выводится численно; см. tests/test_retarget_map.py)
 # ---------------------------------------------------------------------------
+_FINGERS_EE = ("index", "middle", "ring", "little")
+_FING_VRM = {"index": "Index", "middle": "Middle", "ring": "Ring",
+             "little": "Little"}
+
 RETARGET_MAP: dict[str, dict] = {
-    # Оси выведены численно (tests/test_retarget_map.py, ошибка 0.00° по
-    # вращению индикатора) и зафиксированы здесь как версия карты.
-    "spine":           {"vrm": "spine",          "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0},
-    "chest":           {"vrm": "chest",          "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0},
-    "neck":            {"vrm": "neck",           "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0},
-    "hip_flex_r":      {"vrm": "rightUpperLeg",  "axis": (1, 0, 0),   "sign": 1, "scale": 1.0},
-    "hip_abd_r":       {"vrm": "rightUpperLeg",  "axis": (0, 0, -1),  "sign": 1, "scale": 1.0},
-    "hip_rot_r":       {"vrm": "rightUpperLeg",  "axis": (0, 1, 0),   "sign": 1, "scale": 1.0},
-    "knee_r":          {"vrm": "rightLowerLeg",  "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0},
-    "ankle_r":         {"vrm": "rightFoot",      "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0},
-    "hip_flex_l":      {"vrm": "leftUpperLeg",   "axis": (1, 0, 0),   "sign": 1, "scale": 1.0},
-    "hip_abd_l":       {"vrm": "leftUpperLeg",   "axis": (0, 0, -1),  "sign": 1, "scale": 1.0},
-    "hip_rot_l":       {"vrm": "leftUpperLeg",   "axis": (0, 1, 0),   "sign": 1, "scale": 1.0},
-    "knee_l":          {"vrm": "leftLowerLeg",   "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0},
-    "ankle_l":         {"vrm": "leftFoot",       "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0},
-    "shoulder_flex_r": {"vrm": "rightUpperArm",  "axis": (0, 1, 0),   "sign": 1, "scale": 1.0},
-    "shoulder_abd_r":  {"vrm": "rightUpperArm",  "axis": (0, 0, -1),  "sign": 1, "scale": 1.0},
-    "elbow_r":         {"vrm": "rightLowerArm",  "axis": (0, 0, 1),   "sign": 1, "scale": 1.0},
-    "shoulder_flex_l": {"vrm": "leftUpperArm",   "axis": (0, -1, 0),  "sign": 1, "scale": 1.0},
-    "shoulder_abd_l":  {"vrm": "leftUpperArm",   "axis": (0, 0, -1),  "sign": 1, "scale": 1.0},
-    "elbow_l":         {"vrm": "leftLowerArm",   "axis": (0, 0, -1),  "sign": 1, "scale": 1.0},
+    # Оси выведены численно (derive_axis, ошибка <= 2° по вращению
+    # индикатора) и зафиксированы здесь как версия карты (Этап 2.5).
+    # accuracy: exact — совпадение вращения <= 2°; approximate — монотонное
+    # приближение без точного соответствия; none — источника в VRM нет.
+    "spine":           {"vrm": "spine",          "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "spine_lat":       {"vrm": "spine",          "axis": (0, 0, -1),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "spine_twist":     {"vrm": "spine",          "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "chest":           {"vrm": "chest",          "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "chest_lat":       {"vrm": "chest",          "axis": (0, 0, -1),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "chest_twist":     {"vrm": "chest",          "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "neck":            {"vrm": "neck",           "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "neck_lat":        {"vrm": "neck",           "axis": (0, 0, -1),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "neck_yaw":        {"vrm": "neck",           "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "hip_flex_r":      {"vrm": "rightUpperLeg",  "axis": (1, 0, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "hip_abd_r":       {"vrm": "rightUpperLeg",  "axis": (0, 0, -1),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "hip_rot_r":       {"vrm": "rightUpperLeg",  "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "knee_r":          {"vrm": "rightLowerLeg",  "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "ankle_r":         {"vrm": "rightFoot",      "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "toe_r":           {"vrm": "rightToes",      "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "hip_flex_l":      {"vrm": "leftUpperLeg",   "axis": (1, 0, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "hip_abd_l":       {"vrm": "leftUpperLeg",   "axis": (0, 0, -1),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "hip_rot_l":       {"vrm": "leftUpperLeg",   "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "knee_l":          {"vrm": "leftLowerLeg",   "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "ankle_l":         {"vrm": "leftFoot",       "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "toe_l":           {"vrm": "leftToes",       "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "shoulder_flex_r": {"vrm": "rightUpperArm",  "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "shoulder_abd_r":  {"vrm": "rightUpperArm",  "axis": (0, 0, -1),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "shoulder_rot_r":  {"vrm": "rightUpperArm",  "axis": (1, 0, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "elbow_r":         {"vrm": "rightLowerArm",  "axis": (0, 0, 1),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    # пронация/супинация: в VRM 0.x отдельной кости нет — без источника
+    "forearm_rot_r":   {"vrm": None,             "axis": None, "sign": 1, "scale": 1.0, "accuracy": "none"},
+    "forearm_rot_l":   {"vrm": None,             "axis": None, "sign": 1, "scale": 1.0, "accuracy": "none"},
+    "wrist_flex_r":    {"vrm": "rightHand",      "axis": (0, 0, 1),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "wrist_dev_r":     {"vrm": "rightHand",      "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "shoulder_flex_l": {"vrm": "leftUpperArm",   "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "shoulder_abd_l":  {"vrm": "leftUpperArm",   "axis": (0, 0, 1),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "shoulder_rot_l":  {"vrm": "leftUpperArm",   "axis": (-1, 0, 0),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "elbow_l":         {"vrm": "leftLowerArm",   "axis": (0, 0, 1),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "wrist_flex_l":    {"vrm": "leftHand",       "axis": (0, 0, -1),  "sign": 1, "scale": 1.0, "accuracy": "exact"},
+    "wrist_dev_l":     {"vrm": "leftHand",       "axis": (0, 1, 0),   "sign": 1, "scale": 1.0, "accuracy": "exact"},
 }
+# пальцевые цепи: оси выведены численно; большой палец mcp/ip — approximate
+# (кость VRM не совпадает по оси с фреймом MJCF: ошибка 30°/40.7°/10.7°).
+_FINGER_AX = {"r": {"mcp_flex": (0, 0, 1), "mcp_abd": (0, 1, 0),
+                    "pip_flex": (0, 0, 1)},
+              "l": {"mcp_flex": (0, 0, -1), "mcp_abd": (0, 1, 0),
+                    "pip_flex": (0, 0, -1)}}
+for _side in ("r", "l"):
+    _sc = "right" if _side == "r" else "left"
+    for _f in _FINGERS_EE:
+        _F = _FING_VRM[_f]
+        _a = _FINGER_AX[_side]
+        RETARGET_MAP[f"{_f}_mcp_flex_{_side}"] = {
+            "vrm": f"{_sc}{_F}Proximal", "axis": _a["mcp_flex"],
+            "sign": 1, "scale": 1.0, "accuracy": "exact"}
+        RETARGET_MAP[f"{_f}_mcp_abd_{_side}"] = {
+            "vrm": f"{_sc}{_F}Proximal", "axis": _a["mcp_abd"],
+            "sign": 1, "scale": 1.0, "accuracy": "exact"}
+        RETARGET_MAP[f"{_f}_pip_flex_{_side}"] = {
+            "vrm": f"{_sc}{_F}Intermediate", "axis": _a["pip_flex"],
+            "sign": 1, "scale": 1.0, "accuracy": "exact"}
+    RETARGET_MAP[f"thumb_cmc_{_side}"] = {
+        "vrm": f"{_sc}ThumbProximal", "axis": (0, -1, 0),
+        "sign": 1, "scale": 1.0, "accuracy": "exact"}
+    RETARGET_MAP[f"thumb_mcp_{_side}"] = {
+        "vrm": f"{_sc}ThumbIntermediate",
+        "axis": (0, 0, -1) if _side == "r" else (0, 0, 1),
+        "sign": 1, "scale": 1.0, "accuracy": "approximate"}
+    RETARGET_MAP[f"thumb_ip_{_side}"] = {
+        "vrm": f"{_sc}ThumbDistal",
+        "axis": (0, 0, -1) if _side == "r" else (-1, 0, 0),
+        "sign": 1, "scale": 1.0, "accuracy": "approximate"}
 
 # Индикаторы для вывода/проверки: конечность VRM и тело MJCF.
 _EE_VRM_NODE = {
@@ -238,17 +299,39 @@ _EE_MJCF_BODY = {
     # для индикаторов spine/chest/neck используется вращение тела neck.
     "head": "neck", "hand_r": "hand_r", "hand_l": "hand_l",
     "foot_r": "foot_r", "foot_l": "foot_l",
-    "toe_r": "foot_r", "toe_l": "foot_l",
+    "toe_r": "toe_r", "toe_l": "toe_l",
 }
+# фаланговые индикаторы (Этап 2.5): EE-ключ -> (нода VRM, тело MJCF)
+for _side in ("r", "l"):
+    _sc = "right" if _side == "r" else "left"
+    for _f in _FINGERS_EE:
+        _EE_VRM_NODE[f"{_f}_dist_{_side}"] = f"{_sc}{_FING_VRM[_f]}Distal"
+        _EE_MJCF_BODY[f"{_f}_dist_{_side}"] = f"{_f}_dist_{_side}"
+    _EE_VRM_NODE[f"thumb_dist_{_side}"] = f"{_sc}ThumbDistal"
+    _EE_MJCF_BODY[f"thumb_dist_{_side}"] = f"thumb_dist_{_side}"
 _JOINT_EE = {
     "spine": "head", "chest": "head", "neck": "head",
+    "spine_lat": "head", "spine_twist": "head",
+    "chest_lat": "head", "chest_twist": "head",
+    "neck_lat": "head", "neck_yaw": "head",
     "hip_flex_r": "foot_r", "hip_abd_r": "foot_r", "hip_rot_r": "foot_r",
-    "knee_r": "foot_r", "ankle_r": "foot_r",
+    "knee_r": "foot_r", "ankle_r": "foot_r", "toe_r": "toe_r",
     "hip_flex_l": "foot_l", "hip_abd_l": "foot_l", "hip_rot_l": "foot_l",
-    "knee_l": "foot_l", "ankle_l": "foot_l",
+    "knee_l": "foot_l", "ankle_l": "foot_l", "toe_l": "toe_l",
     "shoulder_flex_r": "hand_r", "shoulder_abd_r": "hand_r", "elbow_r": "hand_r",
+    "shoulder_rot_r": "hand_r", "forearm_rot_r": "hand_r",
+    "wrist_flex_r": "hand_r", "wrist_dev_r": "hand_r",
     "shoulder_flex_l": "hand_l", "shoulder_abd_l": "hand_l", "elbow_l": "hand_l",
+    "shoulder_rot_l": "hand_l", "forearm_rot_l": "hand_l",
+    "wrist_flex_l": "hand_l", "wrist_dev_l": "hand_l",
 }
+for _side in ("r", "l"):
+    for _f in _FINGERS_EE:
+        _JOINT_EE[f"{_f}_mcp_flex_{_side}"] = f"{_f}_dist_{_side}"
+        _JOINT_EE[f"{_f}_mcp_abd_{_side}"] = f"{_f}_dist_{_side}"
+        _JOINT_EE[f"{_f}_pip_flex_{_side}"] = f"{_f}_dist_{_side}"
+    for _t in ("thumb_cmc", "thumb_mcp", "thumb_ip"):
+        _JOINT_EE[f"{_t}_{_side}"] = f"thumb_dist_{_side}"
 
 
 # ---------------------------------------------------------------------------
@@ -281,6 +364,8 @@ def derive_axis(env, rest_vrm, joint: str, theta: float = 0.5) -> dict:
     from sim.env import JOINT_NAMES
     entry = RETARGET_MAP[joint]
     vrm_bone = entry["vrm"]
+    if vrm_bone is None:
+        return {"axis": None, "sign": 1, "err_deg": 90.0}
     ee = _JOINT_EE[joint]
     ee_vrm = _EE_VRM_NODE[ee]
     ee_mjcf = _EE_MJCF_BODY[ee]

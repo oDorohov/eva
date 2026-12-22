@@ -1,10 +1,10 @@
-"""EVA — обёртка физической симуляции MuJoCo (Этап 2).
+"""EVA — обёртка физической симуляции MuJoCo (Этап 2.5).
 
 Одно тело (векторизация появится на Этапе 3 — интерфейс уже готов к
 расширению: все операции над одним MjData).
 
-Контракты (docs § 3):
-- Действие среды = целевые углы 19 шарниров (рад) — тот же формат,
+Контракты (docs § 3, спецификация docs/06 § 2):
+- Действие среды = целевые углы 65 шарниров (рад) — тот же формат,
   который в Этапе 3 выдаёт политика, а в Этапе 4 — Behavior Engine.
 - Наблюдение = позиции/скорости суставов + база (позиция, кватернион,
   линейная скорость).
@@ -21,14 +21,31 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_XML = os.path.join(HERE, "..", "body", "humanoid.xml")
 
-# Порядок шарниров в действии/наблюдении (фиксированный контракт).
-JOINT_NAMES = [
-    "spine", "chest", "neck",
-    "hip_flex_r", "hip_abd_r", "hip_rot_r", "knee_r", "ankle_r",
-    "hip_flex_l", "hip_abd_l", "hip_rot_l", "knee_l", "ankle_l",
-    "shoulder_flex_r", "shoulder_abd_r", "elbow_r",
-    "shoulder_flex_l", "shoulder_abd_l", "elbow_l",
+# Канонический порядок шарниров в действии/наблюдении (docs/06 § 2).
+# Фиксированный контракт: правится ДО обучения моторной политики.
+_JOINT_ORDER = [
+    "spine", "spine_lat", "spine_twist",
+    "chest", "chest_lat", "chest_twist",
+    "neck", "neck_lat", "neck_yaw",
+    "shoulder_flex_r", "shoulder_abd_r", "shoulder_rot_r",
+    "elbow_r", "forearm_rot_r", "wrist_flex_r", "wrist_dev_r",
+    "index_mcp_flex_r", "index_mcp_abd_r", "index_pip_flex_r",
+    "middle_mcp_flex_r", "middle_mcp_abd_r", "middle_pip_flex_r",
+    "ring_mcp_flex_r", "ring_mcp_abd_r", "ring_pip_flex_r",
+    "little_mcp_flex_r", "little_mcp_abd_r", "little_pip_flex_r",
+    "thumb_cmc_r", "thumb_mcp_r", "thumb_ip_r",
+    "shoulder_flex_l", "shoulder_abd_l", "shoulder_rot_l",
+    "elbow_l", "forearm_rot_l", "wrist_flex_l", "wrist_dev_l",
+    "index_mcp_flex_l", "index_mcp_abd_l", "index_pip_flex_l",
+    "middle_mcp_flex_l", "middle_mcp_abd_l", "middle_pip_flex_l",
+    "ring_mcp_flex_l", "ring_mcp_abd_l", "ring_pip_flex_l",
+    "little_mcp_flex_l", "little_mcp_abd_l", "little_pip_flex_l",
+    "thumb_cmc_l", "thumb_mcp_l", "thumb_ip_l",
+    "hip_flex_r", "hip_abd_r", "hip_rot_r", "knee_r", "ankle_r", "toe_r",
+    "hip_flex_l", "hip_abd_l", "hip_rot_l", "knee_l", "ankle_l", "toe_l",
 ]
+assert len(_JOINT_ORDER) == 65 and len(set(_JOINT_ORDER)) == 65
+JOINT_NAMES = _JOINT_ORDER
 
 
 class EvaBodyEnv:
@@ -56,10 +73,14 @@ class EvaBodyEnv:
         self.joint_hi = np.array([self.model.jnt_range[i][1] for i in
                                   [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, n)
                                    for n in JOINT_NAMES]])
+        # усиления приводов: mj_resetData их не сбрасывает (это массив модели),
+        # поэтому запоминаем и восстанавливаем в reset().
+        self._kp0 = self.model.actuator_gainprm[:, 0].copy()
 
     # --- базовые операции -------------------------------------------------
     def reset(self, stand: bool = True) -> None:
         mujoco.mj_resetData(self.model, self.data)
+        self.model.actuator_gainprm[:, 0] = self._kp0
         if stand:
             # свободный сустав: база в типичной стойке.
             # Кинематическая высота таза при прямых ногах:
@@ -76,7 +97,7 @@ class EvaBodyEnv:
 
     # --- управление --------------------------------------------------------
     def set_targets(self, targets: np.ndarray | dict) -> None:
-        """Целевые углы (рад) для 19 шарниров; клиппинг по ограничениям."""
+        """Целевые углы (рад) для 65 шарниров; клиппинг по ограничениям."""
         if isinstance(targets, dict):
             t = np.zeros(len(JOINT_NAMES))
             for name, val in targets.items():
