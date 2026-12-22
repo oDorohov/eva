@@ -1,0 +1,3054 @@
+MuJoCo version 4.2.0
+model name     eva_humanoid
+
+MEMORY
+  total            41 KB
+  bvhs              1 KB
+  other            40 KB
+
+SIZES
+  nq                  26
+  nv                  25
+  nu                  19
+  nactuator           19
+  nout                19
+  nbody               17
+  nbvh                17
+  nbvhstatic          17
+  njnt                20
+  ntree               1
+  nM                  195
+  nB                  221
+  nC                  195
+  nD                  365
+  ngeom               17
+  nsite               6
+  nlight              1
+  nnames              781
+  npaths              1
+  nnames_map          160
+  nJmom               19
+  njmax               -1
+  nconmax             -1
+  narena              14680064
+  nbuffer             48331
+
+FLAG
+  flg_gravcomp        0
+  flg_surfacevel      0
+
+OPTION
+  timestep            0.0083  
+  impratio            1       
+  tolerance           1e-08   
+  ls_tolerance        0.01    
+  noslip_tolerance    1e-06   
+  ccd_tolerance       1e-06   
+  sleep_tolerance     0.001   
+  gravity             0        0       -9.8     
+  wind                0        0        0       
+  magnetic            0       -0.5      0       
+  density             0       
+  viscosity           0       
+  o_margin            0       
+  o_solref            0.02     1       
+  o_solimp            0.9      0.95     0.001    0.5      2       
+  o_friction          1        1        0.005    0.0001   0.0001  
+  integrator          0
+  cone                0
+  jacobian            2
+  solver              2
+  iterations          100
+  ls_iterations       50
+  noslip_iterations   0
+  ccd_iterations      35
+  disableflags        0
+  enableflags         0
+  disableactuator     0
+  sdf_initpoints      40
+  sdf_iterations      10
+  fricmix             0
+  solmix              0
+
+VISUAL
+  GLOBAL
+    cameraid          -1
+    orthographic      0
+    fovy              45      
+    ipd               0.068   
+    azimuth           90      
+    elevation        -45      
+    linewidth         1       
+    glow              0.3     
+    realtime          1       
+    offwidth          1280
+    offheight         960
+    ellipsoidinertia  0
+    bvactive          0
+  QUALITY
+    shadowsize        4096
+    offsamples        4
+    numslices         28
+    numstacks         16
+    numquads          4
+  HEADLIGHT
+    ambient           0.1      0.1      0.1     
+    diffuse           0.4      0.4      0.4     
+    specular          0.5      0.5      0.5     
+    active            2
+  MAP
+    stiffness         1e+02   
+    stiffnessrot      5e+02   
+    force             0.005   
+    torque            0.1     
+    alpha             0.3     
+    fogstart          3       
+    fogend            10      
+    znear             0.01    
+    zfar              50      
+    haze              0.3     
+    shadowclip        1       
+    shadowscale       0.6     
+    actuatortendon    2       
+  SCALE
+    forcewidth        0.1     
+    contactwidth      0.3     
+    contactheight     0.1     
+    connect           0.2     
+    com               0.4     
+    camera            0.3     
+    light             0.3     
+    selectpoint       0.2     
+    jointlength       1       
+    jointwidth        0.1     
+    actuatorlength    0.7     
+    actuatorwidth     0.2     
+    framelength       1       
+    framewidth        0.1     
+    constraint        0.1     
+    slidercrank       0.2     
+    frustum           10      
+  RGBA
+    fog               0        0        0        1       
+    haze              1        1        1        1       
+    force             1        0.5      0.5      1       
+    inertia           0.8      0.2      0.2      0.6     
+    joint             0.2      0.6      0.8      1       
+    actuator          0.2      0.25     0.2      1       
+    actuatornegative  0.2      0.6      0.9      1       
+    actuatorpositive  0.9      0.4      0.2      1       
+    com               0.9      0.9      0.9      1       
+    camera            0.6      0.9      0.6      1       
+    light             0.6      0.6      0.9      1       
+    selectpoint       0.9      0.9      0.1      1       
+    connect           0.2      0.2      0.8      1       
+    contactpoint      0.9      0.6      0.2      1       
+    contactforce      0.7      0.9      0.9      1       
+    contactfriction   0.9      0.8      0.4      1       
+    contacttorque     0.9      0.7      0.9      1       
+    contactgap        0.5      0.8      0.9      1       
+    rangefinder       1        1        0.1      1       
+    constraint        0.9      0        0        1       
+    slidercrank       0.5      0.3      0.8      1       
+    crankbroken       0.9      0        0        1       
+    frustum           1        1        0        0.2     
+    bv                0        1        0        0.5     
+    bvactive          1        0        0        0.5     
+
+totalmass             50      
+
+STATISTIC
+  meaninertia         7       
+  meanmass            3.1     
+  meansize            0.16    
+  extent              2.4     
+  center              0        0        0.19    
+
+qpos0                 0         0         0.83      1         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0        
+
+qpos_spring           0         0         0.83      1         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0         0        
+
+
+BODY 0:
+  name                  world
+  body_parentid         0 
+  body_rootid           0 
+  body_weldid           0 
+  body_mocapid          -1 
+  body_jntnum           0 
+  body_jntadr           -1 
+  body_dofnum           0 
+  body_dofadr           -1 
+  body_treeid           -1 
+  body_geomnum          1 
+  body_geomadr          0 
+  body_simple           1 
+  body_sameframe        1 
+  body_pos              0         0         0        
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0        
+  body_iquat            1         0         0         0        
+  body_mass             0        
+  body_subtreemass      50       
+  body_inertia          0         0         0        
+  body_invweight0       0         0        
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           0 
+  body_bvhnum           1 
+
+BODY 1:
+  name                  pelvis
+  body_parentid         0 
+  body_rootid           1 
+  body_weldid           1 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           0 
+  body_dofnum           6 
+  body_dofadr           0 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          1 
+  body_simple           0 
+  body_sameframe        1 
+  body_pos              0         0         0.83     
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0        
+  body_iquat            1         0         0         0        
+  body_mass             6.2      
+  body_subtreemass      50       
+  body_inertia          0.026     0.039     0.042    
+  body_invweight0       0.05      5.7      
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           1 
+  body_bvhnum           1 
+
+BODY 2:
+  name                  thigh_r
+  body_parentid         1 
+  body_rootid           1 
+  body_weldid           2 
+  body_mocapid          -1 
+  body_jntnum           3 
+  body_jntadr           1 
+  body_dofnum           3 
+  body_dofadr           6 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          2 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0        -0.12     -0.04     
+  body_quat             1         0         0         0        
+  body_ipos             0         0        -0.19     
+  body_iquat            1         0         0         0        
+  body_mass             5.6      
+  body_subtreemass      9.1      
+  body_inertia          0.1       0.1       0.0082   
+  body_invweight0       0.062     16       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           2 
+  body_bvhnum           1 
+
+BODY 3:
+  name                  shank_r
+  body_parentid         2 
+  body_rootid           1 
+  body_weldid           3 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           4 
+  body_dofnum           1 
+  body_dofadr           9 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          3 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0        -0.38     
+  body_quat             1         0         0         0        
+  body_ipos             0         0        -0.18     
+  body_iquat            1         0         0         0        
+  body_mass             2.6      
+  body_subtreemass      3.4      
+  body_inertia          0.039     0.039     0.0025   
+  body_invweight0       0.14      18       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           3 
+  body_bvhnum           1 
+
+BODY 4:
+  name                  foot_r
+  body_parentid         3 
+  body_rootid           1 
+  body_weldid           4 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           5 
+  body_dofnum           1 
+  body_dofadr           10 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          4 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0        -0.36     
+  body_quat             1         0         0         0        
+  body_ipos             0.084     0        -0.02     
+  body_iquat            1         0         0         0        
+  body_mass             0.86     
+  body_subtreemass      0.86     
+  body_inertia          0.0016    0.0066    0.0078   
+  body_invweight0       0.55      41       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           4 
+  body_bvhnum           1 
+
+BODY 5:
+  name                  thigh_l
+  body_parentid         1 
+  body_rootid           1 
+  body_weldid           5 
+  body_mocapid          -1 
+  body_jntnum           3 
+  body_jntadr           6 
+  body_dofnum           3 
+  body_dofadr           11 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          5 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0.12     -0.04     
+  body_quat             1         0         0         0        
+  body_ipos             0         0        -0.19     
+  body_iquat            1         0         0         0        
+  body_mass             5.6      
+  body_subtreemass      9.1      
+  body_inertia          0.1       0.1       0.0082   
+  body_invweight0       0.062     16       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           5 
+  body_bvhnum           1 
+
+BODY 6:
+  name                  shank_l
+  body_parentid         5 
+  body_rootid           1 
+  body_weldid           6 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           9 
+  body_dofnum           1 
+  body_dofadr           14 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          6 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0        -0.38     
+  body_quat             1         0         0         0        
+  body_ipos             0         0        -0.18     
+  body_iquat            1         0         0         0        
+  body_mass             2.6      
+  body_subtreemass      3.4      
+  body_inertia          0.039     0.039     0.0025   
+  body_invweight0       0.14      18       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           6 
+  body_bvhnum           1 
+
+BODY 7:
+  name                  foot_l
+  body_parentid         6 
+  body_rootid           1 
+  body_weldid           7 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           10 
+  body_dofnum           1 
+  body_dofadr           15 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          7 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0        -0.36     
+  body_quat             1         0         0         0        
+  body_ipos             0.084     0        -0.02     
+  body_iquat            1         0         0         0        
+  body_mass             0.86     
+  body_subtreemass      0.86     
+  body_inertia          0.0016    0.0066    0.0078   
+  body_invweight0       0.55      41       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           7 
+  body_bvhnum           1 
+
+BODY 8:
+  name                  spine
+  body_parentid         1 
+  body_rootid           1 
+  body_weldid           8 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           11 
+  body_dofnum           1 
+  body_dofadr           16 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          8 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0         0.1      
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0.05     
+  body_iquat            1         0         0         0        
+  body_mass             6.4      
+  body_subtreemass      26       
+  body_inertia          0.031     0.019     0.04     
+  body_invweight0       0.042     11       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           8 
+  body_bvhnum           1 
+
+BODY 9:
+  name                  chest
+  body_parentid         8 
+  body_rootid           1 
+  body_weldid           9 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           12 
+  body_dofnum           1 
+  body_dofadr           17 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          9 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0         0.1      
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0.12     
+  body_iquat            1         0         0         0        
+  body_mass             11       
+  body_subtreemass      19       
+  body_inertia          0.12      0.077     0.096    
+  body_invweight0       0.041     4.1      
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           9 
+  body_bvhnum           1 
+
+BODY 10:
+  name                  neck
+  body_parentid         9 
+  body_rootid           1 
+  body_weldid           10 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           13 
+  body_dofnum           1 
+  body_dofadr           18 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          10 
+  body_simple           0 
+  body_sameframe        3 
+  body_pos              0         0         0.18     
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0.079    
+  body_iquat            1         0         0         0        
+  body_mass             3        
+  body_subtreemass      3        
+  body_inertia          0.0091    0.0091    0.0091   
+  body_invweight0       0.11      17       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           10 
+  body_bvhnum           1 
+
+BODY 11:
+  name                  upperarm_r
+  body_parentid         9 
+  body_rootid           1 
+  body_weldid           11 
+  body_mocapid          -1 
+  body_jntnum           2 
+  body_jntadr           14 
+  body_dofnum           2 
+  body_dofadr           19 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          11 
+  body_simple           0 
+  body_sameframe        0 
+  body_pos              0        -0.17      0.06     
+  body_quat             0.71      0.71      0         0        
+  body_ipos             0         0         0.14     
+  body_iquat            6.1e-17   1         0         0        
+  body_mass             1.3      
+  body_subtreemass      2.5      
+  body_inertia          0.013     0.013     0.001    
+  body_invweight0       0.16      9.8      
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           11 
+  body_bvhnum           1 
+
+BODY 12:
+  name                  forearm_r
+  body_parentid         11 
+  body_rootid           1 
+  body_weldid           12 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           16 
+  body_dofnum           1 
+  body_dofadr           21 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          12 
+  body_simple           0 
+  body_sameframe        0 
+  body_pos              0         0         0.28     
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0.12     
+  body_iquat            6.1e-17   1         0         0        
+  body_mass             0.86     
+  body_subtreemass      1.2      
+  body_inertia          0.0061    0.0061    0.00048  
+  body_invweight0       0.41      23       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           12 
+  body_bvhnum           1 
+
+BODY 13:
+  name                  hand_r
+  body_parentid         12 
+  body_rootid           1 
+  body_weldid           12 
+  body_mocapid          -1 
+  body_jntnum           0 
+  body_jntadr           -1 
+  body_dofnum           0 
+  body_dofadr           -1 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          13 
+  body_simple           0 
+  body_sameframe        1 
+  body_pos              0         0         0.24     
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0        
+  body_iquat            1         0         0         0        
+  body_mass             0.32     
+  body_subtreemass      0.32     
+  body_inertia          0.00017   0.00017   0.00017  
+  body_invweight0       0.88      23       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           13 
+  body_bvhnum           1 
+
+BODY 14:
+  name                  upperarm_l
+  body_parentid         9 
+  body_rootid           1 
+  body_weldid           14 
+  body_mocapid          -1 
+  body_jntnum           2 
+  body_jntadr           17 
+  body_dofnum           2 
+  body_dofadr           22 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          14 
+  body_simple           0 
+  body_sameframe        0 
+  body_pos              0         0.17      0.06     
+  body_quat             0.71     -0.71      0         0        
+  body_ipos             0         0         0.14     
+  body_iquat            6.1e-17   1         0         0        
+  body_mass             1.3      
+  body_subtreemass      2.5      
+  body_inertia          0.013     0.013     0.001    
+  body_invweight0       0.16      9.8      
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           14 
+  body_bvhnum           1 
+
+BODY 15:
+  name                  forearm_l
+  body_parentid         14 
+  body_rootid           1 
+  body_weldid           15 
+  body_mocapid          -1 
+  body_jntnum           1 
+  body_jntadr           19 
+  body_dofnum           1 
+  body_dofadr           24 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          15 
+  body_simple           0 
+  body_sameframe        0 
+  body_pos              0         0         0.28     
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0.12     
+  body_iquat            6.1e-17   1         0         0        
+  body_mass             0.86     
+  body_subtreemass      1.2      
+  body_inertia          0.0061    0.0061    0.00048  
+  body_invweight0       0.41      23       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           15 
+  body_bvhnum           1 
+
+BODY 16:
+  name                  hand_l
+  body_parentid         15 
+  body_rootid           1 
+  body_weldid           15 
+  body_mocapid          -1 
+  body_jntnum           0 
+  body_jntadr           -1 
+  body_dofnum           0 
+  body_dofadr           -1 
+  body_treeid           0 
+  body_geomnum          1 
+  body_geomadr          16 
+  body_simple           0 
+  body_sameframe        1 
+  body_pos              0         0         0.24     
+  body_quat             1         0         0         0        
+  body_ipos             0         0         0        
+  body_iquat            1         0         0         0        
+  body_mass             0.32     
+  body_subtreemass      0.32     
+  body_inertia          0.00017   0.00017   0.00017  
+  body_invweight0       0.88      23       
+  body_gravcomp         0        
+  body_margin           0        
+  body_plugin           -1 
+  body_contype          1 
+  body_conaffinity      1 
+  body_bvhadr           16 
+  body_bvhnum           1 
+
+
+JOINT 0:
+  name                  root
+  jnt_type              0 
+  jnt_qposadr           0 
+  jnt_dofadr            0 
+  jnt_bodyid            1 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           0 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         0         1        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range             0         0        
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 1:
+  name                  hip_flex_r
+  jnt_type              3 
+  jnt_qposadr           7 
+  jnt_dofadr            6 
+  jnt_bodyid            2 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0        -1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.52      2.2      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 2:
+  name                  hip_abd_r
+  jnt_type              3 
+  jnt_qposadr           8 
+  jnt_dofadr            7 
+  jnt_bodyid            2 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              1         0         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.79      0.79     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 3:
+  name                  hip_rot_r
+  jnt_type              3 
+  jnt_qposadr           9 
+  jnt_dofadr            8 
+  jnt_bodyid            2 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         0         1        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.79      0.79     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 4:
+  name                  knee_r
+  jnt_type              3 
+  jnt_qposadr           10 
+  jnt_dofadr            9 
+  jnt_bodyid            3 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range             0         2.6      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 5:
+  name                  ankle_r
+  jnt_type              3 
+  jnt_qposadr           11 
+  jnt_dofadr            10 
+  jnt_bodyid            4 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.52      0.87     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 6:
+  name                  hip_flex_l
+  jnt_type              3 
+  jnt_qposadr           12 
+  jnt_dofadr            11 
+  jnt_bodyid            5 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0        -1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.52      2.2      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 7:
+  name                  hip_abd_l
+  jnt_type              3 
+  jnt_qposadr           13 
+  jnt_dofadr            12 
+  jnt_bodyid            5 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              1         0         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.79      0.79     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 8:
+  name                  hip_rot_l
+  jnt_type              3 
+  jnt_qposadr           14 
+  jnt_dofadr            13 
+  jnt_bodyid            5 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         0         1        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.79      0.79     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 9:
+  name                  knee_l
+  jnt_type              3 
+  jnt_qposadr           15 
+  jnt_dofadr            14 
+  jnt_bodyid            6 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range             0         2.6      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 10:
+  name                  ankle_l
+  jnt_type              3 
+  jnt_qposadr           16 
+  jnt_dofadr            15 
+  jnt_bodyid            7 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.52      0.87     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 11:
+  name                  spine
+  jnt_type              3 
+  jnt_qposadr           17 
+  jnt_dofadr            16 
+  jnt_bodyid            8 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.52      0.52     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 12:
+  name                  chest
+  jnt_type              3 
+  jnt_qposadr           18 
+  jnt_dofadr            17 
+  jnt_bodyid            9 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.52      0.52     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 13:
+  name                  neck
+  jnt_type              3 
+  jnt_qposadr           19 
+  jnt_dofadr            18 
+  jnt_bodyid            10 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -0.61      0.79     
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 14:
+  name                  shoulder_flex_r
+  jnt_type              3 
+  jnt_qposadr           20 
+  jnt_dofadr            19 
+  jnt_bodyid            11 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -1         2.6      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 15:
+  name                  shoulder_abd_r
+  jnt_type              3 
+  jnt_qposadr           21 
+  jnt_dofadr            20 
+  jnt_bodyid            11 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              1         0         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -1.2       1.7      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 16:
+  name                  elbow_r
+  jnt_type              3 
+  jnt_qposadr           22 
+  jnt_dofadr            21 
+  jnt_bodyid            12 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis             -1         0         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range             0         2.4      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 17:
+  name                  shoulder_flex_l
+  jnt_type              3 
+  jnt_qposadr           23 
+  jnt_dofadr            22 
+  jnt_bodyid            14 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              0         1         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -1         2.6      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 18:
+  name                  shoulder_abd_l
+  jnt_type              3 
+  jnt_qposadr           24 
+  jnt_dofadr            23 
+  jnt_bodyid            14 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              1         0         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range            -1.2       1.7      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+JOINT 19:
+  name                  elbow_l
+  jnt_type              3 
+  jnt_qposadr           25 
+  jnt_dofadr            24 
+  jnt_bodyid            15 
+  jnt_actuatorid        -1 
+  jnt_group             0 
+  jnt_plasticadr        -1 
+  jnt_limited           1 
+  jnt_actfrclimited     0 
+  jnt_actgravcomp       0 
+  jnt_solref            0.02      1        
+  jnt_solimp            0.9       0.95      0.001     0.5       2        
+  jnt_pos               0         0         0        
+  jnt_axis              1         0         0        
+  jnt_stiffness         0        
+  jnt_stiffnesspoly     0         0        
+  jnt_springyield       0        
+  jnt_range             0         2.4      
+  jnt_actfrcrange       0         0        
+  jnt_margin            0        
+
+
+DOF 0:
+  dof_bodyid            1 
+  dof_jntid             0 
+  dof_parentid          -1 
+  dof_treeid            0 
+  dof_Madr              0 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           0        
+  dof_dampingpoly       0         0        
+  dof_invweight0        0.05     
+  dof_M0                50       
+  dof_length            1        
+
+DOF 1:
+  dof_bodyid            1 
+  dof_jntid             0 
+  dof_parentid          0 
+  dof_treeid            0 
+  dof_Madr              1 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           0        
+  dof_dampingpoly       0         0        
+  dof_invweight0        0.05     
+  dof_M0                50       
+  dof_length            1        
+
+DOF 2:
+  dof_bodyid            1 
+  dof_jntid             0 
+  dof_parentid          1 
+  dof_treeid            0 
+  dof_Madr              3 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           0        
+  dof_dampingpoly       0         0        
+  dof_invweight0        0.05     
+  dof_M0                50       
+  dof_length            1        
+
+DOF 3:
+  dof_bodyid            1 
+  dof_jntid             0 
+  dof_parentid          2 
+  dof_treeid            0 
+  dof_Madr              6 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           0        
+  dof_dampingpoly       0         0        
+  dof_invweight0        5.7      
+  dof_M0                7.7      
+  dof_length            0.16     
+
+DOF 4:
+  dof_bodyid            1 
+  dof_jntid             0 
+  dof_parentid          3 
+  dof_treeid            0 
+  dof_Madr              10 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           0        
+  dof_dampingpoly       0         0        
+  dof_invweight0        5.7      
+  dof_M0                6.2      
+  dof_length            0.16     
+
+DOF 5:
+  dof_bodyid            1 
+  dof_jntid             0 
+  dof_parentid          4 
+  dof_treeid            0 
+  dof_Madr              15 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           0        
+  dof_dampingpoly       0         0        
+  dof_invweight0        5.7      
+  dof_M0                1.7      
+  dof_length            0.16     
+
+DOF 6:
+  dof_bodyid            2 
+  dof_jntid             1 
+  dof_parentid          5 
+  dof_treeid            0 
+  dof_Madr              21 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        22       
+  dof_M0                1.7      
+  dof_length            0.24     
+
+DOF 7:
+  dof_bodyid            2 
+  dof_jntid             2 
+  dof_parentid          6 
+  dof_treeid            0 
+  dof_Madr              28 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        2.2      
+  dof_M0                1.6      
+  dof_length            0.24     
+
+DOF 8:
+  dof_bodyid            2 
+  dof_jntid             3 
+  dof_parentid          7 
+  dof_treeid            0 
+  dof_Madr              36 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        47       
+  dof_M0                0.025    
+  dof_length            0.24     
+
+DOF 9:
+  dof_bodyid            3 
+  dof_jntid             4 
+  dof_parentid          8 
+  dof_treeid            0 
+  dof_Madr              45 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        19       
+  dof_M0                0.26     
+  dof_length            0.22     
+
+DOF 10:
+  dof_bodyid            4 
+  dof_jntid             5 
+  dof_parentid          9 
+  dof_treeid            0 
+  dof_Madr              55 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        92       
+  dof_M0                0.013    
+  dof_length            0.17     
+
+DOF 11:
+  dof_bodyid            5 
+  dof_jntid             6 
+  dof_parentid          5 
+  dof_treeid            0 
+  dof_Madr              66 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        22       
+  dof_M0                1.7      
+  dof_length            0.24     
+
+DOF 12:
+  dof_bodyid            5 
+  dof_jntid             7 
+  dof_parentid          11 
+  dof_treeid            0 
+  dof_Madr              73 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        2.2      
+  dof_M0                1.6      
+  dof_length            0.24     
+
+DOF 13:
+  dof_bodyid            5 
+  dof_jntid             8 
+  dof_parentid          12 
+  dof_treeid            0 
+  dof_Madr              81 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        47       
+  dof_M0                0.025    
+  dof_length            0.24     
+
+DOF 14:
+  dof_bodyid            6 
+  dof_jntid             9 
+  dof_parentid          13 
+  dof_treeid            0 
+  dof_Madr              90 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        19       
+  dof_M0                0.26     
+  dof_length            0.22     
+
+DOF 15:
+  dof_bodyid            7 
+  dof_jntid             10 
+  dof_parentid          14 
+  dof_treeid            0 
+  dof_Madr              100 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        92       
+  dof_M0                0.013    
+  dof_length            0.17     
+
+DOF 16:
+  dof_bodyid            8 
+  dof_jntid             11 
+  dof_parentid          5 
+  dof_treeid            0 
+  dof_Madr              111 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        62       
+  dof_M0                1.2      
+  dof_length            0.14     
+
+DOF 17:
+  dof_bodyid            9 
+  dof_jntid             12 
+  dof_parentid          16 
+  dof_treeid            0 
+  dof_Madr              118 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        50       
+  dof_M0                0.46     
+  dof_length            0.2      
+
+DOF 18:
+  dof_bodyid            10 
+  dof_jntid             13 
+  dof_parentid          17 
+  dof_treeid            0 
+  dof_Madr              126 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        66       
+  dof_M0                0.028    
+  dof_length            0.088    
+
+DOF 19:
+  dof_bodyid            11 
+  dof_jntid             14 
+  dof_parentid          17 
+  dof_treeid            0 
+  dof_Madr              135 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        11       
+  dof_M0                0.27     
+  dof_length            0.18     
+
+DOF 20:
+  dof_bodyid            11 
+  dof_jntid             15 
+  dof_parentid          19 
+  dof_treeid            0 
+  dof_Madr              144 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        18       
+  dof_M0                0.27     
+  dof_length            0.18     
+
+DOF 21:
+  dof_bodyid            12 
+  dof_jntid             16 
+  dof_parentid          20 
+  dof_treeid            0 
+  dof_Madr              154 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        1.2e+02  
+  dof_M0                0.037    
+  dof_length            0.15     
+
+DOF 22:
+  dof_bodyid            14 
+  dof_jntid             17 
+  dof_parentid          17 
+  dof_treeid            0 
+  dof_Madr              165 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        11       
+  dof_M0                0.27     
+  dof_length            0.18     
+
+DOF 23:
+  dof_bodyid            14 
+  dof_jntid             18 
+  dof_parentid          22 
+  dof_treeid            0 
+  dof_Madr              174 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        18       
+  dof_M0                0.27     
+  dof_length            0.18     
+
+DOF 24:
+  dof_bodyid            15 
+  dof_jntid             19 
+  dof_parentid          23 
+  dof_treeid            0 
+  dof_Madr              184 
+  dof_simplenum         0 
+  dof_solref            0.02      1        
+  dof_solimp            0.9       0.95      0.001     0.5       2        
+  dof_frictionloss      0        
+  dof_armature          0        
+  dof_damping           2        
+  dof_dampingpoly       0         0        
+  dof_invweight0        1.2e+02  
+  dof_M0                0.037    
+  dof_length            0.15     
+
+
+TREE 0:
+  tree_bodyadr          1 
+  tree_bodynum          16 
+  tree_dofadr           0 
+  tree_dofnum           25 
+  tree_sleep_policy     1 
+
+
+GEOM 0:
+  name                  floor
+  geom_type             0 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           0 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        1 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             10        10        0.1      
+  geom_aabb             0         0        -5e+09     1e+10     1e+10     5e+09    
+  geom_rbound           0        
+  geom_pos              0         0         0        
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.7       0.7       0.7       1        
+
+GEOM 1:
+  name                  g_pelvis
+  geom_type             6 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           1 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        1 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.12      0.085     0.075    
+  geom_aabb             0         0         0         0.12      0.085     0.075    
+  geom_rbound           0.16     
+  geom_pos              0         0         0        
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.3       0.35      0.6       1        
+
+GEOM 2:
+  name                  g_thigh_r
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           2 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.055     0.19      0        
+  geom_aabb             0         0         0         0.055     0.055     0.24     
+  geom_rbound           0.24     
+  geom_pos              0         0        -0.19     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.3       0.35      0.6       1        
+
+GEOM 3:
+  name                  g_shank_r
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           3 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.045     0.18      0        
+  geom_aabb             0         0         0         0.045     0.045     0.22     
+  geom_rbound           0.22     
+  geom_pos              0         0        -0.18     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.3       0.35      0.6       1        
+
+GEOM 4:
+  name                  g_foot_r
+  geom_type             6 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           4 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.15      0.07      0.025    
+  geom_aabb             0         0         0         0.15      0.07      0.025    
+  geom_rbound           0.17     
+  geom_pos              0.084     0        -0.02     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.2       0.2       0.2       1        
+
+GEOM 5:
+  name                  g_thigh_l
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           5 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.055     0.19      0        
+  geom_aabb             0         0         0         0.055     0.055     0.24     
+  geom_rbound           0.24     
+  geom_pos              0         0        -0.19     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.3       0.35      0.6       1        
+
+GEOM 6:
+  name                  g_shank_l
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           6 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.045     0.18      0        
+  geom_aabb             0         0         0         0.045     0.045     0.22     
+  geom_rbound           0.22     
+  geom_pos              0         0        -0.18     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.3       0.35      0.6       1        
+
+GEOM 7:
+  name                  g_foot_l
+  geom_type             6 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           7 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.15      0.07      0.025    
+  geom_aabb             0         0         0         0.15      0.07      0.025    
+  geom_rbound           0.17     
+  geom_pos              0.084     0        -0.02     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.2       0.2       0.2       1        
+
+GEOM 8:
+  name                  g_spine
+  geom_type             6 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           8 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.08      0.11      0.05     
+  geom_aabb             0         0         0         0.08      0.11      0.05     
+  geom_rbound           0.14     
+  geom_pos              0         0         0.05     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.35      0.4       0.65      1        
+
+GEOM 9:
+  name                  g_chest
+  geom_type             6 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           9 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.085     0.14      0.12     
+  geom_aabb             0         0         0         0.085     0.14      0.12     
+  geom_rbound           0.2      
+  geom_pos              0         0         0.12     
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.35      0.4       0.65      1        
+
+GEOM 10:
+  name                  g_head
+  geom_type             2 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           10 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        3 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.088     0         0        
+  geom_aabb             0         0         0         0.088     0.088     0.088    
+  geom_rbound           0.088    
+  geom_pos              0         0         0.079    
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.9       0.75      0.6       1        
+
+GEOM 11:
+  name                  g_upperarm_r
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           11 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        2 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.04      0.14      0        
+  geom_aabb             0         0         0         0.04      0.04      0.18     
+  geom_rbound           0.18     
+  geom_pos              0         0         0.14     
+  geom_quat             6.1e-17   1         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.9       0.8       0.7       1        
+
+GEOM 12:
+  name                  g_forearm_r
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           12 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        2 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.034     0.12      0        
+  geom_aabb             0         0         0         0.034     0.034     0.15     
+  geom_rbound           0.15     
+  geom_pos              0         0         0.12     
+  geom_quat             6.1e-17   1         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.9       0.8       0.7       1        
+
+GEOM 13:
+  name                  g_hand_r
+  geom_type             2 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           13 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        1 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.036     0         0        
+  geom_aabb             0         0         0         0.036     0.036     0.036    
+  geom_rbound           0.036    
+  geom_pos              0         0         0        
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.9       0.75      0.6       1        
+
+GEOM 14:
+  name                  g_upperarm_l
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           14 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        2 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.04      0.14      0        
+  geom_aabb             0         0         0         0.04      0.04      0.18     
+  geom_rbound           0.18     
+  geom_pos              0         0         0.14     
+  geom_quat             6.1e-17   1         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.9       0.8       0.7       1        
+
+GEOM 15:
+  name                  g_forearm_l
+  geom_type             3 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           15 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        2 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.034     0.12      0        
+  geom_aabb             0         0         0         0.034     0.034     0.15     
+  geom_rbound           0.15     
+  geom_pos              0         0         0.12     
+  geom_quat             6.1e-17   1         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.9       0.8       0.7       1        
+
+GEOM 16:
+  name                  g_hand_l
+  geom_type             2 
+  geom_contype          1 
+  geom_conaffinity      1 
+  geom_condim           3 
+  geom_bodyid           16 
+  geom_dataid           -1 
+  geom_matid            -1 
+  geom_group            0 
+  geom_priority         0 
+  geom_plugin           -1 
+  geom_sameframe        1 
+  geom_castshadow       1 
+  geom_solref           0.02      1        
+  geom_solimp           0.9       0.95      0.001     0.5       2        
+  geom_size             0.036     0         0        
+  geom_aabb             0         0         0         0.036     0.036     0.036    
+  geom_rbound           0.036    
+  geom_pos              0         0         0        
+  geom_quat             1         0         0         0        
+  geom_friction         1         0.005     0.0001   
+  geom_margin           0        
+  geom_gap              0        
+  geom_surfacevel       0         0         0         0         0         0        
+  geom_adhesion         0        
+  geom_fluid            0         0         0         0         0         0         0         0         0         0         0         0        
+  geom_rgba             0.9       0.75      0.6       1        
+
+
+SITE 0:
+  name                  com_ref
+  site_type             2 
+  site_bodyid           1 
+  site_dataid           -1 
+  site_matid            -1 
+  site_group            0 
+  site_sameframe        1 
+  site_size             0.01      0.005     0.005    
+  site_pos              0         0         0        
+  site_quat             1         0         0         0        
+  site_rgba             0.5       0.5       0.5       1        
+
+SITE 1:
+  name                  toe_r
+  site_type             2 
+  site_bodyid           4 
+  site_dataid           -1 
+  site_matid            -1 
+  site_group            0 
+  site_sameframe        3 
+  site_size             0.01      0.005     0.005    
+  site_pos              0.23      0         0        
+  site_quat             1         0         0         0        
+  site_rgba             0.5       0.5       0.5       1        
+
+SITE 2:
+  name                  toe_l
+  site_type             2 
+  site_bodyid           7 
+  site_dataid           -1 
+  site_matid            -1 
+  site_group            0 
+  site_sameframe        3 
+  site_size             0.01      0.005     0.005    
+  site_pos              0.23      0         0        
+  site_quat             1         0         0         0        
+  site_rgba             0.5       0.5       0.5       1        
+
+SITE 3:
+  name                  head_ref
+  site_type             2 
+  site_bodyid           10 
+  site_dataid           -1 
+  site_matid            -1 
+  site_group            0 
+  site_sameframe        1 
+  site_size             0.01      0.005     0.005    
+  site_pos              0         0         0        
+  site_quat             1         0         0         0        
+  site_rgba             0.5       0.5       0.5       1        
+
+SITE 4:
+  name                  hand_ref_r
+  site_type             2 
+  site_bodyid           13 
+  site_dataid           -1 
+  site_matid            -1 
+  site_group            0 
+  site_sameframe        1 
+  site_size             0.01      0.005     0.005    
+  site_pos              0         0         0        
+  site_quat             1         0         0         0        
+  site_rgba             0.5       0.5       0.5       1        
+
+SITE 5:
+  name                  hand_ref_l
+  site_type             2 
+  site_bodyid           16 
+  site_dataid           -1 
+  site_matid            -1 
+  site_group            0 
+  site_sameframe        1 
+  site_size             0.01      0.005     0.005    
+  site_pos              0         0         0        
+  site_quat             1         0         0         0        
+  site_rgba             0.5       0.5       0.5       1        
+
+
+LIGHT 0:
+  name                  top
+  light_mode            0 
+  light_bodyid          0 
+  light_targetbodyid    -1 
+  light_type            1 
+  light_texid           -1 
+  light_castshadow      1 
+  light_bulbradius      0.02     
+  light_intensity       0        
+  light_range           10       
+  light_active          1 
+  light_pos             0         0         3        
+  light_dir             0         0        -1        
+  light_poscom0        -0.0029    0         2.2      
+  light_pos0            0         0         3        
+  light_dir0            0         0        -1        
+  light_attenuation     1         0         0        
+  light_cutoff          45       
+  light_softness        0.2      
+  light_exponent        10       
+  light_ambient         0         0         0        
+  light_diffuse         0.7       0.7       0.7      
+  light_specular        0.3       0.3       0.3      
+
+
+ACTUATOR 0:
+  name                  a_hip_flex_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      0 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       0 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        1  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.52      2.2      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         44       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 1:
+  name                  a_hip_abd_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      1 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       1 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        2  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.79      0.79     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         4.6      
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 2:
+  name                  a_hip_rot_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      2 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       2 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        3  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.79      0.79     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         48       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 3:
+  name                  a_knee_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      3 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       3 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        4  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange    0         2.6      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         26       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 4:
+  name                  a_ankle_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      4 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       4 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        5  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.52      0.87     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         93       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 5:
+  name                  a_hip_flex_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      5 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       5 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        6  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.52      2.2      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         44       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 6:
+  name                  a_hip_abd_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      6 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       6 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        7  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.79      0.79     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         4.6      
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 7:
+  name                  a_hip_rot_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      7 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       7 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        8  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.79      0.79     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         48       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 8:
+  name                  a_knee_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      8 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       8 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        9  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      80        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -80        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange    0         2.6      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         26       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 9:
+  name                  a_ankle_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      9 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       9 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        10  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.52      0.87     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         93       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 10:
+  name                  a_spine
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      10 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       10 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        11  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      60        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -60        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.52      0.52     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         89       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 11:
+  name                  a_chest
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      11 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       11 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        12  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      60        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -60        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.52      0.52     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         73       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 12:
+  name                  a_neck
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      12 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       12 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        13  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      30        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -30        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -0.61      0.79     
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         70       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 13:
+  name                  a_shoulder_flex_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      13 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       13 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        14  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -1         2.6      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         17       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 14:
+  name                  a_shoulder_abd_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      14 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       14 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        15  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -1.2       1.7      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         43       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 15:
+  name                  a_elbow_r
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      15 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       15 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        16  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange    0         2.4      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         1.2e+02  
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 16:
+  name                  a_shoulder_flex_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      16 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       16 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        17  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -1         2.6      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         17       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 17:
+  name                  a_shoulder_abd_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      17 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       17 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        18  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange   -1.2       1.7      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         43       
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+ACTUATOR 18:
+  name                  a_elbow_l
+  actuator_trntype      0 
+  actuator_dyntype      0 
+  actuator_gaintype     0 
+  actuator_biastype     1 
+  actuator_ctrladr      18 
+  actuator_ctrlnum      1 
+  actuator_ctrlspec     1 
+  actuator_outadr       18 
+  actuator_outnum       1 
+  actuator_actadr       -1 
+  actuator_actnum       0 
+  actuator_trnid        19  -1 
+  actuator_cranklength  0        
+  actuator_dynprm       1         0         0         0         0         0         0         0         0         0        
+  actuator_gainprm      40        0         0         0         0         0         0         0         0         0        
+  actuator_biasprm      0        -40        0         0         0         0         0         0         0         0        
+  actuator_actlimited   0 
+  actuator_actrange     0         0        
+  actuator_actearly     0 
+  actuator_history      0  0 
+  actuator_historyadr   -1 
+  actuator_delay        0        
+  actuator_damping      0        
+  actuator_dampingpoly  0         0        
+  actuator_armature     0        
+  actuator_group        0 
+  actuator_plugin       -1 
+  actuator_forcelimited 0 
+  actuator_forcerange   0         0        
+  actuator_ctrllimited  1 
+  actuator_ctrlrange    0         2.4      
+  actuator_gear         1         0         0         0         0         0        
+  actuator_acc0         1.2e+02  
+  actuator_length0      0        
+  actuator_lengthrange  0         0        
+
+B: body-dof matrix
+---------------------------
+ xxxxxxxxxxxxxxxxxxxxxxxxx |
+ xxxxxxxxxxxxxxxxxxxxxxxxx |
+ xxxxxxxxxxx               |
+ xxxxxxxxxxx               |
+ xxxxxxxxxxx               |
+ xxxxxx     xxxxx          |
+ xxxxxx     xxxxx          |
+ xxxxxx     xxxxx          |
+ xxxxxx          xxxxxxxxx |
+ xxxxxx          xxxxxxxxx |
+ xxxxxx          xxx       |
+ xxxxxx          xx xxx    |
+ xxxxxx          xx xxx    |
+ xxxxxx          xx xxx    |
+ xxxxxx          xx    xxx |
+ xxxxxx          xx    xxx |
+ xxxxxx          xx    xxx |
+---------------------------
+
+B_ROWNNZ
+  25 25 11 11 11 11 11 11 15 15 9 11 11 11 11 11 11
+
+B_ROWADR
+  0 25 50 61 72 83 94 105 116 131 146 155 166 177 188 199 210
+
+B_COLIND
+  0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 16 17 18 0 1 2 3 4 5 16 17 19 20 21 0 1 2 3 4 5 16 17 19 20 21 0 1 2 3 4 5 16 17 19 20 21 0 1 2 3 4 5 16 17 22 23 24 0 1 2 3 4 5 16 17 22 23 24 0 1 2 3 4 5 16 17 22 23 24
+
+M: reduced inertia matrix
+---------------------------
+ x                         |
+ xx                        |
+ xxx                       |
+ xxxx                      |
+ xxxxx                     |
+ xxxxxx                    |
+ xxxxxxx                   |
+ xxxxxxxx                  |
+ xxxxxxxxx                 |
+ xxxxxxxxxx                |
+ xxxxxxxxxxx               |
+ xxxxxx     x              |
+ xxxxxx     xx             |
+ xxxxxx     xxx            |
+ xxxxxx     xxxx           |
+ xxxxxx     xxxxx          |
+ xxxxxx          x         |
+ xxxxxx          xx        |
+ xxxxxx          xxx       |
+ xxxxxx          xx x      |
+ xxxxxx          xx xx     |
+ xxxxxx          xx xxx    |
+ xxxxxx          xx    x   |
+ xxxxxx          xx    xx  |
+ xxxxxx          xx    xxx |
+---------------------------
+
+M_ROWNNZ
+  1 2 3 4 5 6 7 8 9 10 11 7 8 9 10 11 7 8 9 9 10 11 9 10 11
+
+M_ROWADR
+  0 1 3 6 10 15 21 28 36 45 55 66 73 81 90 100 111 118 126 135 144 154 165 174 184
+
+M_COLIND
+  0 0 1 0 1 2 0 1 2 3 0 1 2 3 4 0 1 2 3 4 5 0 1 2 3 4 5 6 0 1 2 3 4 5 6 7 0 1 2 3 4 5 6 7 8 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 11 0 1 2 3 4 5 11 12 0 1 2 3 4 5 11 12 13 0 1 2 3 4 5 11 12 13 14 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 16 0 1 2 3 4 5 16 17 0 1 2 3 4 5 16 17 18 0 1 2 3 4 5 16 17 19 0 1 2 3 4 5 16 17 19 20 0 1 2 3 4 5 16 17 19 20 21 0 1 2 3 4 5 16 17 22 0 1 2 3 4 5 16 17 22 23 0 1 2 3 4 5 16 17 22 23 24
+
+MAPM2M
+  0 2 1 5 4 3 9 8 7 6 14 13 12 11 10 20 19 18 17 16 15 27 26 25 24 23 22 21 35 34 33 32 31 30 29 28 44 43 42 41 40 39 38 37 36 54 53 52 51 50 49 48 47 46 45 65 64 63 62 61 60 59 58 57 56 55 72 71 70 69 68 67 66 80 79 78 77 76 75 74 73 89 88 87 86 85 84 83 82 81 99 98 97 96 95 94 93 92 91 90 110 109 108 107 106 105 104 103 102 101 100 117 116 115 114 113 112 111 125 124 123 122 121 120 119 118 134 133 132 131 130 129 128 127 126 143 142 141 140 139 138 137 136 135 153 152 151 150 149 148 147 146 145 144 164 163 162 161 160 159 158 157 156 155 154 173 172 171 170 169 168 167 166 165 183 182 181 180 179 178 177 176 175 174 194 193 192 191 190 189 188 187 186 185 184
+
+D: dof-dof matrix
+---------------------------
+ Dxxxxxxxxxxxxxxxxxxxxxxxx |
+ xDxxxxxxxxxxxxxxxxxxxxxxx |
+ xxDxxxxxxxxxxxxxxxxxxxxxx |
+ xxxDxxxxxxxxxxxxxxxxxxxxx |
+ xxxxDxxxxxxxxxxxxxxxxxxxx |
+ xxxxxDxxxxxxxxxxxxxxxxxxx |
+ xxxxxxDxxxx               |
+ xxxxxxxDxxx               |
+ xxxxxxxxDxx               |
+ xxxxxxxxxDx               |
+ xxxxxxxxxxD               |
+ xxxxxx     Dxxxx          |
+ xxxxxx     xDxxx          |
+ xxxxxx     xxDxx          |
+ xxxxxx     xxxDx          |
+ xxxxxx     xxxxD          |
+ xxxxxx          Dxxxxxxxx |
+ xxxxxx          xDxxxxxxx |
+ xxxxxx          xxD       |
+ xxxxxx          xx Dxx    |
+ xxxxxx          xx xDx    |
+ xxxxxx          xx xxD    |
+ xxxxxx          xx    Dxx |
+ xxxxxx          xx    xDx |
+ xxxxxx          xx    xxD |
+---------------------------
+
+D_ROWNNZ
+  25 25 25 25 25 25 11 11 11 11 11 11 11 11 11 11 15 15 9 11 11 11 11 11 11
+
+D_ROWADR
+  0 25 50 75 100 125 150 161 172 183 194 205 216 227 238 249 260 275 290 299 310 321 332 343 354
+
+D_COLIND
+  0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 6 7 8 9 10 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 11 12 13 14 15 0 1 2 3 4 5 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 16 17 18 19 20 21 22 23 24 0 1 2 3 4 5 16 17 18 0 1 2 3 4 5 16 17 19 20 21 0 1 2 3 4 5 16 17 19 20 21 0 1 2 3 4 5 16 17 19 20 21 0 1 2 3 4 5 16 17 22 23 24 0 1 2 3 4 5 16 17 22 23 24 0 1 2 3 4 5 16 17 22 23 24
+
+MAPM2D
+  0 1 3 6 10 15 21 28 36 45 55 66 73 81 90 100 111 118 126 135 144 154 165 174 184 1 2 4 7 11 16 22 29 37 46 56 67 74 82 91 101 112 119 127 136 145 155 166 175 185 3 4 5 8 12 17 23 30 38 47 57 68 75 83 92 102 113 120 128 137 146 156 167 176 186 6 7 8 9 13 18 24 31 39 48 58 69 76 84 93 103 114 121 129 138 147 157 168 177 187 10 11 12 13 14 19 25 32 40 49 59 70 77 85 94 104 115 122 130 139 148 158 169 178 188 15 16 17 18 19 20 26 33 41 50 60 71 78 86 95 105 116 123 131 140 149 159 170 179 189 21 22 23 24 25 26 27 34 42 51 61 28 29 30 31 32 33 34 35 43 52 62 36 37 38 39 40 41 42 43 44 53 63 45 46 47 48 49 50 51 52 53 54 64 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 79 87 96 106 73 74 75 76 77 78 79 80 88 97 107 81 82 83 84 85 86 87 88 89 98 108 90 91 92 93 94 95 96 97 98 99 109 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 124 132 141 150 160 171 180 190 118 119 120 121 122 123 124 125 133 142 151 161 172 181 191 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 152 162 144 145 146 147 148 149 150 151 152 153 163 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 182 192 174 175 176 177 178 179 180 181 182 183 193 184 185 186 187 188 189 190 191 192 193 194
+
+MAPD2M
+  0 25 26 50 51 52 75 76 77 78 100 101 102 103 104 125 126 127 128 129 130 150 151 152 153 154 155 156 161 162 163 164 165 166 167 168 172 173 174 175 176 177 178 179 180 183 184 185 186 187 188 189 190 191 192 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 216 217 218 219 220 221 222 223 227 228 229 230 231 232 233 234 235 238 239 240 241 242 243 244 245 246 247 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 275 276 277 278 279 280 281 282 290 291 292 293 294 295 296 297 298 299 300 301 302 303 304 305 306 307 310 311 312 313 314 315 316 317 318 319 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 343 344 345 346 347 348 349 350 351 352 354 355 356 357 358 359 360 361 362 363 364
+
+
+SIGNATURE
+  2188384340
+
+BVH:
+  id      depth   nodeid  child[0]  child[1]
+  0       0        0      -1        -1
+  1       0        1      -1        -1
+  2       0        2      -1        -1
+  3       0        3      -1        -1
+  4       0        4      -1        -1
+  5       0        5      -1        -1
+  6       0        6      -1        -1
+  7       0        7      -1        -1
+  8       0        8      -1        -1
+  9       0        9      -1        -1
+  10      0        10     -1        -1
+  11      0        11     -1        -1
+  12      0        12     -1        -1
+  13      0        13     -1        -1
+  14      0        14     -1        -1
+  15      0        15     -1        -1
+  16      0        16     -1        -1
+
