@@ -91,28 +91,47 @@ forearm_r/l, hand_r/l (пальмар), и на каждую кисть по 10 
 
 Итого: 9 + 2·22 + 2·6 = 65 ✓.
 
+Имена суставов в `JOINT_NAMES` и векторах действия/наблюдения (§ 2) всегда
+несут суффикс стороны: `index_mcp_flex_r/l`, `middle_pip_flex_r/l`,
+`thumb_cmc_r/l` и т.д. — дублей между рукой и кистью нет (проверка § 2).
+
 ## 2. Порядок суставов в векторах наблюдений и действий
 
 Канонический порядок (фиксируется в `sim/env.py` ДО обучения; действие =
 вектор целевых углов тех же 65 имён; наблюдение = позиции+скорости joints
-+ базы, в том же порядке):
++ базы, в том же порядке). Все имена уникальны (суффиксы `_r`/`_l` у
+пальцевых суставов — исправление дублей правой/левой руки):
 
 ```
-0  spine_flex        1  spine_lat         2  spine_twist
-3  chest_flex        4  chest_lat         5  chest_twist
-6  neck_flex         7  neck_lat          8  neck_yaw
-9  shoulder_flex_r  10  shoulder_abd_r   11  shoulder_rot_r
-12 elbow_r          13 forearm_rot_r     14 wrist_flex_r
-15 wrist_dev_r      16 index_mcp_flex    17 index_mcp_abd
-18 index_pip_flex   19 middle_mcp_flex   20 middle_mcp_abd
-21 middle_pip_flex  22 ring_mcp_flex     23 ring_mcp_abd
-24 ring_pip_flex    25 little_mcp_flex   26 little_mcp_abd
-27 little_pip_flex  28 thumb_cmc_r       29 thumb_mcp_r
-30 thumb_ip_r       31..52 — то же для левой руки (смещение +22)
-53 hip_flex_r       54 hip_abd_r         55 hip_rot_r
-56 knee_r           57 ankle_r           58 toe_r
-59..64 — то же для левой ноги
+ 0 spine_flex          1 spine_lat          2 spine_twist
+ 3 chest_flex          4 chest_lat          5 chest_twist
+ 6 neck_flex           7 neck_lat           8 neck_yaw
+ 9 shoulder_flex_r    10 shoulder_abd_r    11 shoulder_rot_r
+12 elbow_r            13 forearm_rot_r     14 wrist_flex_r
+15 wrist_dev_r        16 index_mcp_flex_r  17 index_mcp_abd_r
+18 index_pip_flex_r   19 middle_mcp_flex_r 20 middle_mcp_abd_r
+21 middle_pip_flex_r  22 ring_mcp_flex_r   23 ring_mcp_abd_r
+24 ring_pip_flex_r    25 little_mcp_flex_r 26 little_mcp_abd_r
+27 little_pip_flex_r  28 thumb_cmc_r       29 thumb_mcp_r
+30 thumb_ip_r
+31 shoulder_flex_l   32 shoulder_abd_l    33 shoulder_rot_l
+34 elbow_l           35 forearm_rot_l     36 wrist_flex_l
+37 wrist_dev_l       38 index_mcp_flex_l  39 index_mcp_abd_l
+40 index_pip_flex_l  41 middle_mcp_flex_l 42 middle_mcp_abd_l
+43 middle_pip_flex_l 44 ring_mcp_flex_l   45 ring_mcp_abd_l
+46 ring_pip_flex_l   47 little_mcp_flex_l 48 little_mcp_abd_l
+49 little_pip_flex_l 50 thumb_cmc_l       51 thumb_mcp_l
+52 thumb_ip_l
+53 hip_flex_r         54 hip_abd_r         55 hip_rot_r
+56 knee_r             57 ankle_r           58 toe_r
+59 hip_flex_l         60 hip_abd_l         61 hip_rot_l
+62 knee_l             63 ankle_l           64 toe_l
 ```
+
+Проверка на дубликаты: 65 имён, все различны (торс — без суффикса, у
+конечностей и пальцев суффикс стороны всегда присутствует); порядок
+фиксирован: торс (0–8), правая рука (9–30), левая рука — зеркально
+(31–52), ноги (53–64).
 
 ## 3. Кисть: анатомия, геометрия, массы
 
@@ -138,21 +157,33 @@ forearm_r/l, hand_r/l (пальмар), и на каждую кисть по 10 
 Bitmask contype по группам: TORSO(pelvis,spine,chest,neck,head),
 THIGH_R/L, SHANK_R/L, FOOT_R/L, TOE_R/L, UPARM_R/L, FORE_R/L,
 PALM_R/L, FING_R/L (все фаланговые геомы кисти), OBJECT (позже).
-Правило: `conaffinity(g) = ALL \ adjacent(g)`, где `adjacent` —
-симметричное отношение «сосед по цепочке или intra-кистевая соседняя пара».
-Запрещённые пары (вносятся один раз, вычитаются из conaffinity обеих групп —
-поэтому симметричны по построению):
+Правило масок: `conaffinity(g) = ALL \ adjacent(g)`, где `adjacent` —
+симметричное отношение «цепочный сосед». Масками отключаются только
+цепочные соседние пары:
 
 ```
 pelvis–spine, spine–chest, chest–neck, neck–head
 thigh–shank, shank–foot, foot–toe
 upperarm–forearm, forearm–palm
-{finger}_prox–{finger}_dist (каждого пальца, включая thumb_prox–thumb_dist)
 ```
 
-Проверка полноты — запреты НЕ гасят необходимые столкновения:
-- finger–finger разных пальцев: FING–FING не запрещён (запрет только
-  prox–dist одного пальца) → разведение и столкновения пальцев работают;
+Соседние фаланги ОДНОГО пальца маской отключить нельзя: все фаланговые
+геомы кисти лежат в одной группе FING_R/FING_L, и маска FING–FING
+включает коллизии между всеми её парами, включая prox–dist одного пальца.
+Поэтому для них используются точечные `<exclude body1=… body2=…>`
+(исключение на уровне тел, действует независимо от масок):
+
+```
+index_prox_r–index_dist_r      middle_prox_r–middle_dist_r
+ring_prox_r–ring_dist_r        little_prox_r–little_dist_r
+thumb_prox_r–thumb_dist_r
++ те же 5 пар для _l (всего 10 исключений)
+```
+
+Проверка полноты — исключения НЕ гасят необходимые столкновения:
+- finger–finger разных пальцев: `<exclude>` трогает только пары prox–dist
+  одного пальца; группы FING–FING и FING_R–FING_L не запрещены → разведение
+  и столкновения разных пальцев работают;
 - finger–palm той же и другой кисти: PALM–FING не запрещён → кулак упирается
   в ладонь, кисти сталкиваются;
 - palm–palm: не запрещён;
@@ -164,9 +195,11 @@ upperarm–forearm, forearm–palm
 - thigh–thigh, upperarm–upperarm, forearm–forearm разных сторон: не
   запрещены → скрещивание конечностей коллидирует.
 Симметрия: `(contype_A & affinity_B) != 0 ⇔ (contype_B & affinity_A) != 0`
-выполняется для всех пар, так как `adjacent` симметрично. Рост числа
+выполняется для всех пар, так как `adjacent` симметрично; `<exclude>`
+симметричен по построению (пара вносится один раз). Рост числа
 контактных пар оценивается пробой после реализации (ожидаемо порядка
-90–120 пар); `<exclude>` не нужен — всё выражается масками.
+90–120 пар): цепочные соседние пары — маски, intra-кистевые соседние
+пары — 10 точечных `<exclude>`.
 
 ## 5. Ограничение моментов приводов (forcerange)
 
@@ -296,6 +329,14 @@ RetargetMap (physical → visual): повороты костей VRM для от
 5. Архитектура жестов — единый контур через `env.set_targets` (§ 7).
 6. Аудит 65 суставов против VRM выполнен (§ 6): 63 источника, из них
    12 approximate, 2 без источника (forearm_rot).
+7. Self-collision пальцев (§ 4): цепочные соседние пары — маски; соседние
+   фаланги одного пальца — 10 точечных `<exclude>` (маска группы FING их
+   отключить не может); столкновения разных пальцев и пальцев с ладонью
+   включены.
+8. Имена пальцевых суставов уникальны (суффиксы `_r`/`_l`); канонический
+   список § 2 пересобран явно и проверен на дубликаты (65 уникальных имён).
+9. Стартовые forcerange (§ 5) приняты заказчиком как предварительные,
+   с последующей проверкой в симуляции.
 
 На окончательное согласование остаётся:
 - принять спецификацию в целом (65 суставов / 71 DoF / 38 тел / 38 геометр);
