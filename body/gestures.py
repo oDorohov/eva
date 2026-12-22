@@ -26,7 +26,7 @@ def _fist() -> dict[str, float]:
         for f in ("index", "middle", "ring", "little"):
             g[f"{f}_mcp_flex_{s}"] = 85.0
             g[f"{f}_pip_flex_{s}"] = 95.0
-        g[f"thumb_cmc_{s}"] = 50.0
+        g[f"thumb_cmc_{s}"] = 60.0
         g[f"thumb_mcp_{s}"] = 60.0
         g[f"thumb_ip_{s}"] = 45.0
     return g

@@ -125,12 +125,12 @@
                 </body>
               </body>
               <body name="thumb_prox_r" pos="0.055 -0.01 0.035" quat="0.965926 0 0.258819 0">
-                  <joint name="thumb_cmc_r" type="hinge" axis="0 -1 0" limited="true" range="-0.174533 1.047198" damping="0.1"/>
+                  <joint name="thumb_cmc_r" type="hinge" axis="-0.5 -0.8 0" limited="true" range="-0.174533 1.047198" damping="0.1"/>
       <geom name="g_thumb_prox_r" type="capsule" contype="2048" conaffinity="1048575" fromto="0 0 0 0 0 0.04" size="0.011" mass="0.019313" rgba="0.9 0.75 0.6 1"/>
               <inertial pos="0 0 0" mass="0.019313" diaginertia="4e-05 4e-05 4e-05"/>
                 <body name="thumb_dist_r" pos="0 0 0.04">
-                    <joint name="thumb_mcp_r" type="hinge" axis="1 0 0" limited="true" range="0 1.570796" damping="0.1"/>
-                    <joint name="thumb_ip_r" type="hinge" axis="1 0 0.35" limited="true" range="0 1.570796" damping="0.1"/>
+                    <joint name="thumb_mcp_r" type="hinge" axis="-1 0 0" limited="true" range="0 1.570796" damping="0.1"/>
+                    <joint name="thumb_ip_r" type="hinge" axis="-1 0 -0.35" limited="true" range="0 1.570796" damping="0.1"/>
       <geom name="g_thumb_dist_r" type="capsule" contype="2048" conaffinity="1048575" fromto="0 0 0 0 0 0.032" size="0.01" mass="0.012876" rgba="0.9 0.75 0.6 1"/>
                 <inertial pos="0 0 0" mass="0.012876" diaginertia="1.5e-05 1.5e-05 1.5e-05"/>
                 </body>
@@ -197,12 +197,12 @@
                 </body>
               </body>
               <body name="thumb_prox_l" pos="-0.055 -0.01 0.035" quat="0.965926 0 -0.258819 0">
-                  <joint name="thumb_cmc_l" type="hinge" axis="0 -1 0" limited="true" range="-0.174533 1.047198" damping="0.1"/>
+                  <joint name="thumb_cmc_l" type="hinge" axis="-0.5 -0.8 0" limited="true" range="-0.174533 1.047198" damping="0.1"/>
       <geom name="g_thumb_prox_l" type="capsule" contype="524288" conaffinity="1048575" fromto="0 0 0 0 0 0.04" size="0.011" mass="0.019313" rgba="0.9 0.75 0.6 1"/>
               <inertial pos="0 0 0" mass="0.019313" diaginertia="4e-05 4e-05 4e-05"/>
                 <body name="thumb_dist_l" pos="0 0 0.04">
-                    <joint name="thumb_mcp_l" type="hinge" axis="1 0 0" limited="true" range="0 1.570796" damping="0.1"/>
-                    <joint name="thumb_ip_l" type="hinge" axis="1 0 0.35" limited="true" range="0 1.570796" damping="0.1"/>
+                    <joint name="thumb_mcp_l" type="hinge" axis="-1 0 0" limited="true" range="0 1.570796" damping="0.1"/>
+                    <joint name="thumb_ip_l" type="hinge" axis="-1 0 -0.35" limited="true" range="0 1.570796" damping="0.1"/>
       <geom name="g_thumb_dist_l" type="capsule" contype="524288" conaffinity="1048575" fromto="0 0 0 0 0 0.032" size="0.01" mass="0.012876" rgba="0.9 0.75 0.6 1"/>
                 <inertial pos="0 0 0" mass="0.012876" diaginertia="1.5e-05 1.5e-05 1.5e-05"/>
                 </body>

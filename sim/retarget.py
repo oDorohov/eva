@@ -278,14 +278,14 @@ for _side in ("r", "l"):
             "sign": 1, "scale": 1.0, "accuracy": "exact"}
     RETARGET_MAP[f"thumb_cmc_{_side}"] = {
         "vrm": f"{_sc}ThumbProximal", "axis": (0, -1, 0),
-        "sign": 1, "scale": 1.0, "accuracy": "exact"}
+        "sign": 1, "scale": 1.0, "accuracy": "approximate"}
     RETARGET_MAP[f"thumb_mcp_{_side}"] = {
         "vrm": f"{_sc}ThumbIntermediate",
-        "axis": (0, 0, -1) if _side == "r" else (0, 0, 1),
+        "axis": (0, 0, 1) if _side == "r" else (0, 0, -1),
         "sign": 1, "scale": 1.0, "accuracy": "approximate"}
     RETARGET_MAP[f"thumb_ip_{_side}"] = {
         "vrm": f"{_sc}ThumbDistal",
-        "axis": (0, 0, -1) if _side == "r" else (-1, 0, 0),
+        "axis": (0, 0, 1) if _side == "r" else (1, 0, 0),
         "sign": 1, "scale": 1.0, "accuracy": "approximate"}
 
 # Индикаторы для вывода/проверки: конечность VRM и тело MJCF.
