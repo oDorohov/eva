@@ -1,0 +1,109 @@
+<mujoco model="eva_humanoid">
+  <compiler angle="radian"/>
+  <visual>
+    <global offwidth="1280" offheight="960"/>
+  </visual>
+  <option timestep="0.008333" gravity="0 0 -9.81" integrator="Euler"/>
+  <default>
+    <geom contype="1" conaffinity="1" solref="0.02 1"/>
+  </default>
+  <worldbody>
+    <light name="top" pos="0 0 3" directional="true"/>
+    <geom name="floor" type="plane" size="10 10 0.1" friction="1.0 0.005 0.0001" rgba="0.7 0.7 0.7 1"/>
+    <body name="pelvis" pos="0 0 0.83">
+      <joint name="root" type="free"/>
+      <geom name="g_pelvis" type="box" size="0.115 0.085 0.075" mass="6.169528" rgba="0.3 0.35 0.6 1"/>
+      <site name="com_ref" pos="0 0 0" size="0.01"/>
+    <body name="thigh_r" pos="0 -0.12 -0.04">
+        <joint name="hip_flex_r" type="hinge" axis="0 -1 0" limited="true" range="-0.523599 2.181662" damping="2"/>
+        <joint name="hip_abd_r" type="hinge" axis="1 0 0" limited="true" range="-0.785398 0.785398" damping="2"/>
+        <joint name="hip_rot_r" type="hinge" axis="0 0 1" limited="true" range="-0.785398 0.785398" damping="2"/>
+      <geom name="g_thigh_r" type="capsule" fromto="0 0 0 0 0 -0.38" size="0.055" mass="5.633047" rgba="0.3 0.35 0.6 1"/>
+      <body name="shank_r" pos="0 0 -0.38">
+          <joint name="knee_r" type="hinge" axis="0 1 0" limited="true" range="0 2.617994" damping="2"/>
+        <geom name="g_shank_r" type="capsule" fromto="0 0 0 0 0 -0.36" size="0.045" mass="2.575107" rgba="0.3 0.35 0.6 1"/>
+        <body name="foot_r" pos="0 0 -0.36">
+            <joint name="ankle_r" type="hinge" axis="0 1 0" limited="true" range="-0.523599 0.872665" damping="2"/>
+          <geom name="g_foot_r" type="box" pos="0.084 0 -0.02" size="0.15 0.07 0.025" mass="0.858369" rgba="0.2 0.2 0.2 1"/>
+          <site name="toe_r" pos="0.234 0 0" size="0.01"/>
+        </body>
+      </body>
+    </body>
+    <body name="thigh_l" pos="0 0.12 -0.04">
+        <joint name="hip_flex_l" type="hinge" axis="0 -1 0" limited="true" range="-0.523599 2.181662" damping="2"/>
+        <joint name="hip_abd_l" type="hinge" axis="1 0 0" limited="true" range="-0.785398 0.785398" damping="2"/>
+        <joint name="hip_rot_l" type="hinge" axis="0 0 1" limited="true" range="-0.785398 0.785398" damping="2"/>
+      <geom name="g_thigh_l" type="capsule" fromto="0 0 0 0 0 -0.38" size="0.055" mass="5.633047" rgba="0.3 0.35 0.6 1"/>
+      <body name="shank_l" pos="0 0 -0.38">
+          <joint name="knee_l" type="hinge" axis="0 1 0" limited="true" range="0 2.617994" damping="2"/>
+        <geom name="g_shank_l" type="capsule" fromto="0 0 0 0 0 -0.36" size="0.045" mass="2.575107" rgba="0.3 0.35 0.6 1"/>
+        <body name="foot_l" pos="0 0 -0.36">
+            <joint name="ankle_l" type="hinge" axis="0 1 0" limited="true" range="-0.523599 0.872665" damping="2"/>
+          <geom name="g_foot_l" type="box" pos="0.084 0 -0.02" size="0.15 0.07 0.025" mass="0.858369" rgba="0.2 0.2 0.2 1"/>
+          <site name="toe_l" pos="0.234 0 0" size="0.01"/>
+        </body>
+      </body>
+    </body>
+    <body name="spine" pos="0 0 0.1">
+        <joint name="spine" type="hinge" axis="0 1 0" limited="true" range="-0.523599 0.523599" damping="2"/>
+      <geom name="g_spine" type="box" pos="0 0 0.05" size="0.08 0.11 0.05" mass="6.437768" rgba="0.35 0.4 0.65 1"/>
+      <body name="chest" pos="0 0 0.1">
+          <joint name="chest" type="hinge" axis="0 1 0" limited="true" range="-0.523599 0.523599" damping="2"/>
+        <geom name="g_chest" type="box" pos="0 0 0.115" size="0.085 0.135 0.115" mass="11.266094" rgba="0.35 0.4 0.65 1"/>
+        <body name="neck" pos="0 0 0.185">
+            <joint name="neck" type="hinge" axis="0 1 0" limited="true" range="-0.610865 0.785398" damping="2"/>
+          <geom name="g_head" type="sphere" pos="0 0 0.0792" size="0.088" mass="2.950644" rgba="0.9 0.75 0.6 1"/>
+          <site name="head_ref" pos="0 0 0" size="0.01"/>
+        </body>
+        <body name="upperarm_r" pos="0 -0.17 0.06" quat="0.707107 0.707107 0 0">
+            <joint name="shoulder_flex_r" type="hinge" axis="0 1 0" limited="true" range="-1.047198 2.617994" damping="2"/>
+            <joint name="shoulder_abd_r" type="hinge" axis="1 0 0" limited="true" range="-1.22173 1.745329" damping="2"/>
+          <geom name="g_upperarm_r" type="capsule" fromto="0 0 0 0 0 0.28" size="0.04" mass="1.341202" rgba="0.9 0.8 0.7 1"/>
+          <body name="forearm_r" pos="0 0 0.28">
+              <joint name="elbow_r" type="hinge" axis="-1 0 0" limited="true" range="0 2.443461" damping="2"/>
+            <geom name="g_forearm_r" type="capsule" fromto="0 0 0 0 0 0.24" size="0.034" mass="0.858369" rgba="0.9 0.8 0.7 1"/>
+            <body name="hand_r" pos="0 0 0.24">
+              <geom name="g_hand_r" type="sphere" size="0.036" mass="0.321888" rgba="0.9 0.75 0.6 1"/>
+              <site name="hand_ref_r" pos="0 0 0" size="0.01"/>
+            </body>
+          </body>
+        </body>
+        <body name="upperarm_l" pos="0 0.17 0.06" quat="0.707107 -0.707107 0 0">
+            <joint name="shoulder_flex_l" type="hinge" axis="0 1 0" limited="true" range="-1.047198 2.617994" damping="2"/>
+            <joint name="shoulder_abd_l" type="hinge" axis="1 0 0" limited="true" range="-1.22173 1.745329" damping="2"/>
+          <geom name="g_upperarm_l" type="capsule" fromto="0 0 0 0 0 0.28" size="0.04" mass="1.341202" rgba="0.9 0.8 0.7 1"/>
+          <body name="forearm_l" pos="0 0 0.28">
+              <joint name="elbow_l" type="hinge" axis="1 0 0" limited="true" range="0 2.443461" damping="2"/>
+            <geom name="g_forearm_l" type="capsule" fromto="0 0 0 0 0 0.24" size="0.034" mass="0.858369" rgba="0.9 0.8 0.7 1"/>
+            <body name="hand_l" pos="0 0 0.24">
+              <geom name="g_hand_l" type="sphere" size="0.036" mass="0.321888" rgba="0.9 0.75 0.6 1"/>
+              <site name="hand_ref_l" pos="0 0 0" size="0.01"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </body>
+  </worldbody>
+  <actuator>
+    <position name="a_hip_flex_r" joint="hip_flex_r" kp="80" ctrlrange="-0.523599 2.181662"/>
+    <position name="a_hip_abd_r" joint="hip_abd_r" kp="80" ctrlrange="-0.785398 0.785398"/>
+    <position name="a_hip_rot_r" joint="hip_rot_r" kp="80" ctrlrange="-0.785398 0.785398"/>
+    <position name="a_knee_r" joint="knee_r" kp="80" ctrlrange="0 2.617994"/>
+    <position name="a_ankle_r" joint="ankle_r" kp="40" ctrlrange="-0.523599 0.872665"/>
+    <position name="a_hip_flex_l" joint="hip_flex_l" kp="80" ctrlrange="-0.523599 2.181662"/>
+    <position name="a_hip_abd_l" joint="hip_abd_l" kp="80" ctrlrange="-0.785398 0.785398"/>
+    <position name="a_hip_rot_l" joint="hip_rot_l" kp="80" ctrlrange="-0.785398 0.785398"/>
+    <position name="a_knee_l" joint="knee_l" kp="80" ctrlrange="0 2.617994"/>
+    <position name="a_ankle_l" joint="ankle_l" kp="40" ctrlrange="-0.523599 0.872665"/>
+    <position name="a_spine" joint="spine" kp="60" ctrlrange="-0.523599 0.523599"/>
+    <position name="a_chest" joint="chest" kp="60" ctrlrange="-0.523599 0.523599"/>
+    <position name="a_neck" joint="neck" kp="30" ctrlrange="-0.610865 0.785398"/>
+    <position name="a_shoulder_flex_r" joint="shoulder_flex_r" kp="40" ctrlrange="-1.047198 2.617994"/>
+    <position name="a_shoulder_abd_r" joint="shoulder_abd_r" kp="40" ctrlrange="-1.22173 1.745329"/>
+    <position name="a_elbow_r" joint="elbow_r" kp="40" ctrlrange="0 2.443461"/>
+    <position name="a_shoulder_flex_l" joint="shoulder_flex_l" kp="40" ctrlrange="-1.047198 2.617994"/>
+    <position name="a_shoulder_abd_l" joint="shoulder_abd_l" kp="40" ctrlrange="-1.22173 1.745329"/>
+    <position name="a_elbow_l" joint="elbow_l" kp="40" ctrlrange="0 2.443461"/>
+  </actuator>
+</mujoco>
