@@ -1,0 +1,78 @@
+"""EVA — запуск живьём: trainer + native viewer + web-дашборд.
+
+Тренировка (стабовая политика) пишет метрики в runs/<ts>/metrics.jsonl
+и кадры в train-bus; viewer читает train-bus (Tab — переключение на
+demo-bus); дашборд на :8766 читает метрики и шлёт команды в trainer.
+Демо-checkpoint: после первого saveckpt можно смотреть демо
+(kommandой demo_runner с --bus demo-bus).
+
+Запуск:  python tools/run_monitor_demo.py [--minutes N]
+Остановка: Ctrl+C (trainer получает stop и сохраняет checkpoint).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime
+from multiprocessing import Process, Queue
+
+sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
+
+from monitor.bus import FrameBus  # noqa: E402
+from monitor.dashboard import serve  # noqa: E402
+from monitor.trainer import _run_trainer  # noqa: E402
+
+EVA = r'C:\Users\User\Documents\Strata\Workspace\eva'
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--minutes", type=float, default=10.0)
+    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--envs", type=int, default=4)
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--port", type=int, default=8766)
+    a = ap.parse_args()
+
+    run_dir = os.path.join(EVA, "runs", datetime.now().strftime("%Y%m%d_%H%M%S"))
+    os.makedirs(run_dir, exist_ok=True)
+    bus_train = FrameBus(create=True)
+    bus_demo = FrameBus(create=True)
+    cmd_q = Queue()
+    ep_q = Queue()
+
+    trainer = Process(target=_run_trainer,
+                      args=(run_dir, a.workers, a.envs, a.seed, bus_train.name,
+                            10 ** 9, cmd_q, ep_q),
+                      daemon=False)
+    trainer.start()
+    viewer = subprocess.Popen(
+        [sys.executable, os.path.join(EVA, "monitor", "viewer_ext.py"),
+         "--bus", bus_train.name, "--demo-bus", bus_demo.name])
+    srv = serve(run_dir, cmd_q, a.port)
+
+    print(f"run_dir : {run_dir}")
+    print(f"dashboard: http://127.0.0.1:{a.port}")
+    print(f"viewer  : native MuJoCo window (Tab — train/demo, F — оверлей)")
+    print(f"авто-стоп через {a.minutes:.0f} мин или Ctrl+C")
+    t_end = time.monotonic() + a.minutes * 60
+    try:
+        while time.monotonic() < t_end and trainer.is_alive():
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    cmd_q.put(("stop",))
+    trainer.join(timeout=30)
+    viewer.terminate()
+    srv.shutdown()
+    bus_train.close()
+    bus_demo.close()
+    print("сессия завершена; checkpoint'ы в", os.path.join(run_dir, "ckpts"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

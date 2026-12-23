@@ -1,0 +1,74 @@
+"""EVA — этап 3.0.4: тесты дашборда (агрегация metrics.jsonl,
+HTTP API, команды в mailbox)."""
+import json
+import os
+import sys
+import tempfile
+import time
+import urllib.request
+from multiprocessing import Queue
+
+sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
+from monitor.dashboard import aggregate, serve  # noqa: E402
+
+OK, BAD = [], []
+
+
+def check(name, cond, detail=""):
+    (OK if cond else BAD).append(name)
+    print(f"  [{'OK ' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+
+def main():
+    tmp = tempfile.mkdtemp()
+    os.makedirs(os.path.join(tmp, "ckpts"), exist_ok=True)
+    open(os.path.join(tmp, "ckpts", "ckpt_5.pt"), "wb").close()
+    with open(os.path.join(tmp, "metrics.jsonl"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"type": "run_start", "ts": 1.0, "run_dir": tmp,
+                            "workers": 2, "envs": 4, "seed": 7, "bus": None}) + "\n")
+        for i in range(5):
+            f.write(json.dumps({"type": "episode", "worker": 0, "env": 0,
+                                "ep": i, "reward": -1.0 + i, "length": 1.0,
+                                "balance_s": 0.5 * i, "falls": i % 2,
+                                "success": i >= 3, "stage": 0, "ts": 2.0 + i}) + "\n")
+        f.write(json.dumps({"type": "update", "ts": 3.0, "update": 1,
+                            "reward_mean20": -0.6, "success_rate20": 0.4,
+                            "balance_mean20": 0.6, "falls_sum20": 2,
+                            "updates_per_s": 0.1}) + "\n")
+        f.write(json.dumps({"type": "event", "ts": 4.0,
+                            "msg": "pause (dashboard)"}) + "\n")
+    print("1. Агрегация")
+    agg = aggregate(tmp)
+    check("aggregate: эпизоды/updates/events/ckpts посчитаны",
+          len(agg["episodes"]) == 5 and len(agg["updates"]) == 1
+          and len(agg["events"]) == 1 and agg["ckpts"] == ["ckpt_5.pt"],
+          str({k: len(v) if isinstance(v, list) else v
+               for k, v in agg.items() if k != "run"}))
+    print("2. HTTP-сервер")
+    q = Queue()
+    srv = serve(tmp, q, 8799)
+    time.sleep(0.3)
+    with urllib.request.urlopen("http://127.0.0.1:8799/api/metrics",
+                                timeout=5) as r:
+        d = json.loads(r.read())
+    check("GET /api/metrics отдаёт ту же агрегацию",
+          len(d["episodes"]) == 5 and d["ckpts"] == ["ckpt_5.pt"])
+    with urllib.request.urlopen("http://127.0.0.1:8799/", timeout=5) as r:
+        html = r.read().decode("utf-8")
+    check("GET / отдаёт страницу дашборда", "EVA monitoring" in html)
+    req = urllib.request.Request(
+        "http://127.0.0.1:8799/cmd", method="POST",
+        data=json.dumps({"cmd": "pause"}).encode(),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        code = r.status
+    cmd = q.get(timeout=5)
+    check("POST /cmd кладёт команду в mailbox", code == 200 and cmd == ("pause",),
+          str(cmd))
+    srv.shutdown()
+    print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
+    return 1 if BAD else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

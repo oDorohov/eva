@@ -1,0 +1,178 @@
+"""EVA — monitoring, web-дашборд (этап 3.0.4).
+
+Локальный HTTP-сервер: графики и журнал читают runs/<ts>/metrics.jsonl
+(append-only) и каталог ckpts/; кнопки управления шлют команды в
+mailbox-очередь trainer'а (pause / resume / stop / saveckpt).
+Сервер ничего не пишет в обучение: только чтение метрик и запись
+в очередь команд.
+
+Запуск:  python monitor/dashboard.py --run-dir DIR [--port 8766]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
+
+MAX_EPISODES_SHOWN = 400
+
+
+def aggregate(run_dir: str, max_episodes: int = MAX_EPISODES_SHOWN) -> dict:
+    """Собрать состояние дашборда из metrics.jsonl и каталога ckpts."""
+    path = os.path.join(run_dir, "metrics.jsonl")
+    episodes, updates, events, run_info = [], [], [], {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                t = rec.get("type")
+                if t == "episode":
+                    episodes.append(rec)
+                elif t == "update":
+                    updates.append(rec)
+                elif t == "event":
+                    events.append(rec)
+                elif t in ("run_start", "run_end"):
+                    run_info = rec
+    episodes = episodes[-max_episodes:]
+    ck_dir = os.path.join(run_dir, "ckpts")
+    ckpts = sorted(os.listdir(ck_dir)) if os.path.isdir(ck_dir) else []
+    return {"run": run_info, "episodes": episodes, "updates": updates,
+            "events": events[-50:], "ckpts": ckpts}
+
+
+PAGE = """<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>EVA — monitoring</title>
+<style>
+ body{background:#111417;color:#d5dbe1;font:14px/1.45 system-ui,sans-serif;margin:0}
+ header{display:flex;gap:14px;align-items:center;padding:10px 16px;background:#181d22;
+        border-bottom:1px solid #2a3138;flex-wrap:wrap}
+ header b{color:#7fd1ae}
+ button{background:#232a31;color:#d5dbe1;border:1px solid #3a444d;border-radius:6px;
+        padding:6px 12px;cursor:pointer}
+ button:hover{background:#2d3640}
+ main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px}
+ .card{background:#181d22;border:1px solid #2a3138;border-radius:8px;padding:10px}
+ .card h3{margin:0 0 6px;font-size:13px;color:#8fa1b3;font-weight:600}
+ canvas{width:100%;height:150px}
+ #log{grid-column:1/3;max-height:160px;overflow:auto;font:12px monospace;color:#9fb3c8}
+ #ck{grid-column:1/3}
+</style></head><body>
+<header>
+  <b>EVA monitoring</b><span id="runinfo">—</span>
+  <button onclick="cmd('pause')">Пауза</button>
+  <button onclick="cmd('resume')">Продолжить</button>
+  <button onclick="cmd('saveckpt')">Save checkpoint…</button>
+  <button onclick="cmd('stop')">Стоп (+save)</button>
+  <span id="state"></span>
+</header>
+<main>
+  <div class="card"><h3>Reward эпизодов (rolling 20)</h3><canvas id="c1"></canvas></div>
+  <div class="card"><h3>Success rate (rolling 20)</h3><canvas id="c2"></canvas></div>
+  <div class="card"><h3>Время в равновесии, сек</h3><canvas id="c3"></canvas></div>
+  <div class="card"><h3>Падения за update</h3><canvas id="c4"></canvas></div>
+  <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
+  <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
+</main>
+<script>
+async function cmd(c){await fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:c})});poll();}
+function draw(cv,vals,color,fill){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
+ c.clearRect(0,0,W,H);c.strokeStyle='#2a3138';c.strokeRect(.5,.5,W-1,H-1);
+ if(!vals.length)return;c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
+ const mx=Math.max(...vals,1e-9),mn=Math.min(...vals,0);
+ vals.forEach((v,i)=>{const x=i/(vals.length-1)*(W-8)+4;const y=H-6-(v-mn)/(mx-mn||1)*(H-12);
+   i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();
+ c.fillStyle='#8fa1b3';c.fillText(vals[vals.length-1].toFixed(2),W-46,12);}
+function bars(cv,vals){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
+ c.clearRect(0,0,W,H);const mx=Math.max(...vals,1);
+ vals.forEach((v,i)=>{const w=(W-8)/vals.length;const h=v/mx*(H-14);
+ c.fillStyle='#c96f6f';c.fillRect(4+i*w,H-4-h,Math.max(w-2,1),h);});}
+async function poll(){try{const r=await fetch('/api/metrics');const d=await r.json();
+ document.getElementById('runinfo').textContent=
+   `run ${d.run.run_dir||''} workers=${d.run.workers??'?'} envs=${d.run.envs??'?'} seed=${d.run.seed??'?'}`;
+ const eps=d.episodes;const n=20;
+ const roll=(f)=>{const out=[];for(let i=0;i<eps.length;i++){const s=eps.slice(Math.max(0,i-n+1),i+1);out.push(s.reduce((a,e)=>a+f(e),0)/s.length);}return out;};
+ draw(document.getElementById('c1'),roll(e=>e.reward),'#7fd1ae');
+ draw(document.getElementById('c2'),roll(e=>e.success?1:0),'#7fa8d1');
+ draw(document.getElementById('c3'),roll(e=>e.balance_s),'#d1c07f');
+ bars(document.getElementById('c4'),d.updates.slice(-40).map(u=>u.falls_sum20));
+ document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
+ document.getElementById('log').textContent=d.events.map(e=>`${(e.ts).toFixed(0)} ${e.msg}`).join('\\n');
+ document.getElementById('state').textContent=d.run.run_end?'завершён':'работает';
+ }catch(e){}}
+poll();setInterval(poll,1000);
+</script></body></html>
+"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    run_dir = ""
+    cmd_q = None
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith("/api/metrics"):
+            body = json.dumps(aggregate(self.run_dir),
+                              ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            body = PAGE.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        c = payload.get("cmd")
+        if c in ("pause", "resume", "stop", "saveckpt") and self.cmd_q:
+            self.cmd_q.put((c,))
+            self.send_response(200)
+        else:
+            self.send_response(400)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+def serve(run_dir, cmd_q, port=8766):
+    Handler.run_dir = run_dir
+    Handler.cmd_q = cmd_q
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--port", type=int, default=8766)
+    a = ap.parse_args()
+    srv = serve(a.run_dir, None, a.port)
+    print(f"dashboard: http://127.0.0.1:{a.port}")
+    srv.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

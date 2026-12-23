@@ -1,0 +1,82 @@
+WARNING Tue Dec 22 20:37:32 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 20:37:55 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 20:37:55 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 20:39:15 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 20:39:44 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 20:59:27 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 20:59:27 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Linesearch objective is not convex
+
+WARNING Tue Dec 22 20:59:27 2026: Nan, Inf or huge value in QACC at DOF 47. The simulation is unstable. Time = 0.0000.
+
+WARNING Tue Dec 22 20:59:27 2026: Inertia matrix is too close to singular, or the effective-metric solve failed to converge, at DOF 69. Check model. Time = 0.0000.
+
+WARNING Tue Dec 22 21:48:36 2026: Nan, Inf or huge value in QACC at DOF 27. The simulation is unstable. Time = 0.2583.
+
+WARNING Tue Dec 22 21:49:29 2026: Nan, Inf or huge value in QACC at DOF 27. The simulation is unstable. Time = 0.2583.
+
+WARNING Tue Dec 22 21:58:23 2026: Nan, Inf or huge value in QACC at DOF 27. The simulation is unstable. Time = 0.2583.
+
+WARNING Tue Dec 22 21:59:20 2026: Nan, Inf or huge value in QACC at DOF 27. The simulation is unstable. Time = 0.2583.
+
