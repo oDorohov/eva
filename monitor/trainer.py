@@ -52,7 +52,8 @@ PUBLISH_HZ = 30
 ROLL_T = 256          # строк transition'ов на один rollout-чанк
 TARGET_ROWS = 2048    # строк transition'ов на один PPO update
 BATCH_EPISODES = 8    # эпизодов на update в stub-режиме
-EPISODE_MAX_S = {"balance": 10.0, "stand-up": 15.0, "walking": 10.0}
+EPISODE_MAX_S = {"standing-10": 12.0, "standing-30": 35.0,
+                 "standing-60": 70.0}
 STAGE = 0             # совместимость: начальная стадия
 STAGE_NAMES_T = STAGE_NAMES
 AUTO_SAVE_UPDATES = 500
@@ -116,6 +117,9 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     bus = FrameBus(name=bus_name, create=False) if bus_name else None
     envs = [EvaBodyEnv() for _ in range(n_envs)]
     torch.manual_seed(seed0 + 1000 * worker_id)
+    # Начальные позы эпизодов (отклонения standing-30/60): per-worker
+    # seed — воспроизводимость T1 (docs/09 § 4).
+    pose_rng = np.random.default_rng(seed0 + 1000 * worker_id + 777)
     if os.environ.get("EVA_WDBG"):
         import faulthandler
         faulthandler.dump_traceback_later(6, repeat=True)
@@ -127,7 +131,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     disturbers = ([PushDisturber(seed0 + 1000 * worker_id + 31 * j)
                    for j in range(n_envs)] if pushes else None)
     stage = 0
-    eps = [initial_pose(stage, e) for e in envs]
+    eps = [initial_pose(stage, e, pose_rng) for e in envs]
     ep_t0 = [e.data.time for e in envs]
     was_fallen = [e.is_fallen() for e in envs]
     falls = [0] * n_envs
@@ -175,7 +179,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             elif cmd == "stage":
                 stage = ver
                 for j in range(n_envs):
-                    eps[j] = initial_pose(stage, envs[j])
+                    eps[j] = initial_pose(stage, envs[j], pose_rng)
                     ep_t0[j] = envs[j].data.time
                     was_fallen[j] = envs[j].is_fallen()
                     falls[j] = 0
@@ -308,7 +312,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 ep_f.flush()
                 if disturbers is not None:
                     disturbers[j].reset(env.data.time)
-                eps[j] = initial_pose(stage, env)
+                eps[j] = initial_pose(stage, env, pose_rng)
                 ep_t0[j] = env.data.time
                 was_fallen[j] = env.is_fallen()
                 falls[j] = 0
@@ -655,12 +659,12 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     for _ in range(chunks_per_upd):
                         chunks.append(streams[key].pop(0))
                 big = np.concatenate(chunks, axis=0)
-                buf = {"obs": torch.as_tensor(big[:, :140]).unsqueeze(1),
-                       "acts": torch.as_tensor(big[:, 140:205]).unsqueeze(1),
-                       "logp": torch.as_tensor(big[:, 205]).unsqueeze(1),
-                       "value": torch.as_tensor(big[:, 206]).unsqueeze(1),
-                       "rew": torch.as_tensor(big[:, 207]).unsqueeze(1),
-                       "done": torch.as_tensor(big[:, 208]).unsqueeze(1)}
+                buf = {"obs": torch.as_tensor(big[:, :142]).unsqueeze(1),
+                       "acts": torch.as_tensor(big[:, 142:207]).unsqueeze(1),
+                       "logp": torch.as_tensor(big[:, 207]).unsqueeze(1),
+                       "value": torch.as_tensor(big[:, 208]).unsqueeze(1),
+                       "rew": torch.as_tensor(big[:, 209]).unsqueeze(1),
+                       "done": torch.as_tensor(big[:, 210]).unsqueeze(1)}
                 stats = ppo_update(buf, policy, opt)
                 t2 = time.monotonic()
                 update += 1

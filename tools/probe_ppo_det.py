@@ -13,7 +13,7 @@ def main():
     rng = np.random.default_rng(0)
     n = 512
     buf = {
-        "obs": torch.tensor(rng.standard_normal((n, 140)),
+        "obs": torch.tensor(rng.standard_normal((n, 142)),
                             dtype=torch.float32),
         "acts": torch.tensor(rng.standard_normal((n, 65)),
                              dtype=torch.float32),

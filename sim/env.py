@@ -7,7 +7,8 @@
 - Действие среды = целевые углы 65 шарниров (рад) — тот же формат,
   который в Этапе 3 выдаёт политика, а в Этапе 4 — Behavior Engine.
 - Наблюдение = позиции/скорости суставов + база (позиция, кватернион,
-  линейная скорость).
+  линейная скорость) + 2 флага контакта стоп с полом (142 значения,
+  docs/09 § 2).
 - Частота физики 120 Гц задаётся в MJCF (docs § 3.4).
 """
 from __future__ import annotations
@@ -66,6 +67,21 @@ class EvaBodyEnv:
             self.model, mujoco.mjtObj.mjOBJ_JOINT, n)] for n in JOINT_NAMES]
         self._act = [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR,
                                        f"a_{n}") for n in JOINT_NAMES]
+        # стопы и пол — для наград и наблюдения (standing, docs/09 § 3):
+        self._floor_gid = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        self._foot_geoms = {
+            s: [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM,
+                                  f"g_foot_{s}"),
+                mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM,
+                                  f"g_toe_{s}")]
+            for s in ("r", "l")}
+        self._foot_bodies = {
+            s: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY,
+                                 f"foot_{s}")
+            for s in ("r", "l")}
+        # трекинг стоп для оценки скольжения: (time, (xr, yr), (xl, yl))
+        self._foot_track = None
         # диапазоны ограничений (для проверки и для клиппинга целей)
         self.joint_lo = np.array([self.model.jnt_range[i][0] for i in
                                   [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, n)
@@ -80,6 +96,7 @@ class EvaBodyEnv:
     # --- базовые операции -------------------------------------------------
     def reset(self, stand: bool = True) -> None:
         mujoco.mj_resetData(self.model, self.data)
+        self._foot_track = None
         self.model.actuator_gainprm[:, 0] = self._kp0
         if stand:
             # свободный сустав: база в типичной стойке.
@@ -118,13 +135,60 @@ class EvaBodyEnv:
     def joint_velocities(self) -> np.ndarray:
         return np.array([self.data.qvel[d] for d in self._jvel])
 
+    # --- стопы и пол (standing, docs/09 § 3) ------------------------------
+    def feet_on_floor(self) -> tuple:
+        """(правая, левая): стоит ли стопа (подушка или носок) на полу.
+
+        По реальному списку контактов (data.contact), не по приближениям.
+        """
+        res = {"r": False, "l": False}
+        for k in range(self.data.ncon):
+            c = self.data.contact[k]
+            for s in ("r", "l"):
+                fg = self._foot_geoms[s]
+                if (c.geom1 == self._floor_gid and c.geom2 in fg) or \
+                   (c.geom2 == self._floor_gid and c.geom1 in fg):
+                    res[s] = True
+        return res["r"], res["l"]
+
+    def foot_xy(self, side: str) -> tuple:
+        """Горизонтальные координаты (x, y) центра тела стопы в мире."""
+        bid = self._foot_bodies[side]
+        return float(self.data.xpos[bid, 0]), float(self.data.xpos[bid, 1])
+
+    def foot_slide_speeds(self) -> tuple:
+        """(правая, левая): скорость подошв в касательной плоскости (м/с).
+
+        Оценивается по горизонтальному смещению тел стоп между вызовами
+        (шаг среды 1/120 с); при первом вызове — (0, 0). Метод детерминирован
+        и не зависит от внутренних структур MuJoCo (geom_xvel отсутствует
+        в установленных биндингах).
+        """
+        cur = (self.foot_xy("r"), self.foot_xy("l"))
+        t = float(self.data.time)
+        out = (0.0, 0.0)
+        if self._foot_track is not None:
+            t0, pr, pl = self._foot_track
+            dt = t - t0
+            if dt > 1e-9:
+                out = (float(np.hypot(cur[0][0] - pr[0], cur[0][1] - pr[1])) / dt,
+                       float(np.hypot(cur[1][0] - pl[0], cur[1][1] - pl[1])) / dt)
+        self._foot_track = (t, cur[0], cur[1])
+        return out
+
     def observation(self) -> np.ndarray:
-        """Наблюдение: база (pos, quat, linvel) + углы и скорости суставов."""
+        """Наблюдение (142): база (pos, quat, linvel) + углы и скорости
+        суставов + 2 флага контакта стоп с полом (правая, левая)
+        (docs/09 § 2, решение заказчика 23.12)."""
         pelvis_adr = self.model.jnt_qposadr[
             mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")]
         base = self.data.qpos[pelvis_adr:pelvis_adr + 7]
         linvel = self.data.qvel[0:3]
-        return np.concatenate([base, linvel, self.joint_angles(), self.joint_velocities()])
+        r_on, l_on = self.feet_on_floor()
+        return np.concatenate([base, linvel, self.joint_angles(),
+                               self.joint_velocities(),
+                               np.array([1.0 if r_on else 0.0,
+                                         1.0 if l_on else 0.0])])
 
     # --- метрики состояния --------------------------------------------------
     def pelvis_height(self) -> float:

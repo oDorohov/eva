@@ -16,8 +16,8 @@ sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 import numpy as np  # noqa: E402
 
 from train.pushes import PushDisturber  # noqa: E402
-from train.stages import (EpisodeState, REC_BONUS, REC_RATE,  # noqa: E402
-                          RECOVERED_TILT, step_reward)
+from train.stages import (FOOT_UNDER_BONUS, EpisodeState, REC_BONUS,  # noqa: E402
+                          REC_RATE, RECOVERED_TILT, step_reward)
 
 OK, BAD = [], []
 DT = 1.0 / 120
@@ -41,8 +41,9 @@ def _model():
 
 
 class FakeEnv:
-    """Минимальная среда для наград: step_reward трогает только
-    pelvis_height/trunk_tilt_deg/is_fallen/joint_velocities/data.*."""
+    """Минимальная среда для наград: step_reward трогает
+    pelvis_height/trunk_tilt_deg/is_fallen/joint_velocities/feet/data.*.
+    Стопы по умолчанию на полу и под тазом (стоящее тело)."""
 
     def __init__(self, height=0.83, tilt=5.0, fallen=False, time=0.0):
         self._h = height
@@ -63,6 +64,18 @@ class FakeEnv:
         return self._fallen
 
     def joint_velocities(self):
+        return np.zeros(65)
+
+    def feet_on_floor(self):
+        return (True, True)
+
+    def foot_xy(self, side):
+        return (0.0, 0.0)      # под проекцией таза (qpos x=y=0)
+
+    def foot_slide_speeds(self):
+        return (0.0, 0.0)
+
+    def joint_angles(self):
         return np.zeros(65)
 
 
@@ -147,11 +160,13 @@ def test_progress_bonus():
     env_b = FakeEnv(tilt=35.0, time=0.5)
     r_b = step_reward(0, env_b, fresh_ep(), dt=DT,
                       pusher=scripted_pusher())
-    expect = REC_RATE * DT * (5.0 / 20.0)
+    # оба тела не упали: стопы на полу под тазом -> базовые 2*FOOT_UNDER_BONUS
+    feet = 2 * FOOT_UNDER_BONUS
+    expect = feet + REC_RATE * DT * (5.0 / 20.0)
     check("прогресс-бонус: выпрямление получает бонус",
           abs(r_a - expect) < 1e-9, f"r={r_a:.4f} expect={expect:.4f}")
-    check("прогресс-бонус: пассив (наклон растёт) — 0", r_b == 0.0,
-          f"r={r_b:.4f}")
+    check("прогресс-бонус: пассив (наклон растёт) — только базовые",
+          abs(r_b - feet) < 1e-9, f"r={r_b:.4f}")
     check("прогресс-бонус: активный > пассивного", r_a > r_b)
 
 
@@ -162,14 +177,18 @@ def test_event_bonus_once():
     env = FakeEnv(tilt=35.0, time=0.1)
     r1 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
     check("событие: сдвиг тела фиксируется", d.disturbed is True)
-    check("событие: сдвиг без возврата — без бонуса", r1 == 0.0, f"r={r1:.4f}")
+    # наклон 35° — не стоит вертикально, но не упал: платятся только стопы
+    feet = 2 * FOOT_UNDER_BONUS
+    check("событие: сдвиг без возврата — только базовые стопные бонусы",
+          abs(r1 - feet) < 1e-9, f"r={r1:.4f}")
     # 2) возврат ниже порога в пределах окна — событийный бонус
     env.data.time = 0.3
-    env._tilt = RECOVERED_TILT - 2.0   # 8° — upright
+    env._tilt = RECOVERED_TILT - 2.0   # 8° — устойчиво стоит
     r2 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
-    # upright(1.0) + наклон-бонус 0.5*(1-8/20)=0.3 + прогресс 4*DT*1.0
+    # upright(1.0) + наклон-бонус 0.5*(1-8/15) + стопы + прогресс 4*DT*1.0
     # + событийный REC_BONUS
-    expect2 = 1.0 + 0.3 + REC_RATE * DT * 1.0 + REC_BONUS
+    expect2 = (1.0 + 0.5 * (1.0 - 8.0 / 15.0) + feet
+               + REC_RATE * DT * 1.0 + REC_BONUS)
     check("событие: восстановление после сдвига даёт REC_BONUS",
           abs(r2 - expect2) < 1e-9, f"r={r2:.4f} expect={expect2:.4f}")
     check("событие: статус восстановлена", d.recovered is True
@@ -178,7 +197,7 @@ def test_event_bonus_once():
     # весь блок толчка пропускается — остаётся только базовая награда
     env.data.time = 0.4
     r3 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
-    expect3 = 1.0 + 0.3
+    expect3 = 1.0 + 0.5 * (1.0 - 8.0 / 15.0) + feet
     check("событие: повторного REC_BONUS нет", abs(r3 - expect3) < 1e-9,
           f"r={r3:.4f}")
     check("событие: счётчик восстановлений не растёт", d.n_recovered == 1)
@@ -221,11 +240,12 @@ def test_failures_no_bonus():
 
 
 def test_no_pusher_unchanged():
-    """Без pusher step_reward работает как раньше."""
+    """Без pusher step_reward работает как раньше (стопы на полу)."""
     env = FakeEnv(tilt=5.0, time=0.5)
     r = step_reward(0, env, fresh_ep(), dt=DT)
-    check("без pusher: базовая upright-награда не изменилась",
-          abs(r - (1.0 + 0.5 * (1.0 - 5.0 / 20.0))) < 1e-9, f"r={r:.4f}")
+    expect = 1.0 + 0.5 * (1.0 - 5.0 / 15.0) + 2 * FOOT_UNDER_BONUS
+    check("без pusher: базовая награда стояния",
+          abs(r - expect) < 1e-9, f"r={r:.4f} expect={expect:.4f}")
 
 
 def test_real_kick_determinism():

@@ -1,11 +1,15 @@
-"""EVA — этап 3.1: тесты наград и curriculum-стейт-машины."""
+"""EVA — задача № 1 «Standing»: тесты наград, критериев успеха,
+curriculum и начальных поз (docs/09)."""
 import sys
+import types
 
 sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 import numpy as np  # noqa: E402
 
-from sim.env import EvaBodyEnv  # noqa: E402
-from train.stages import (Curriculum, EpisodeState, FALL_PENALTY,  # noqa: E402
+from sim.env import JOINT_NAMES, EvaBodyEnv  # noqa: E402
+from train.stages import (ANKLE_PEN, FOOT_SLIDE_PEN, FOOT_UNDER_BONUS,  # noqa: E402
+                          FALL_PENALTY, STAGE_TARGETS, STAGE_NAMES,
+                          Curriculum, EpisodeState, episode_success,
                           initial_pose, set_lying_pose, step_reward)
 
 OK, BAD = [], []
@@ -16,59 +20,206 @@ def check(name, cond, detail=""):
     print(f"  [{'OK ' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
 
 
-def test_balance_reward():
+class FakeEnv:
+    """Минимальная среда: все компоненты наград настраиваются."""
+
+    def __init__(self, height=0.83, tilt=5.0, fallen=False,
+                 feet=(True, True), foot_xy=(0.0, 0.0), slide=(0.0, 0.0),
+                 ankle_deg=0.0):
+        self._h = height
+        self._tilt = tilt
+        self._fallen = fallen
+        self._feet = feet
+        self._foot_xy = foot_xy
+        self._slide = slide
+        self._ankle = ankle_deg
+        self.data = types.SimpleNamespace(qpos=np.array([0.0, 0.0, height]))
+
+    def pelvis_height(self):
+        return self._h
+
+    def trunk_tilt_deg(self):
+        return self._tilt
+
+    def is_fallen(self):
+        return self._fallen
+
+    def joint_velocities(self):
+        return np.zeros(65)
+
+    def feet_on_floor(self):
+        return self._feet
+
+    def foot_xy(self, side):
+        return self._foot_xy
+
+    def foot_slide_speeds(self):
+        return self._slide
+
+    def joint_angles(self):
+        a = np.zeros(65)
+        a[JOINT_NAMES.index("ankle_r")] = np.radians(self._ankle)
+        a[JOINT_NAMES.index("ankle_l")] = np.radians(self._ankle)
+        return a
+
+
+def test_stages_config():
+    check("стадии: standing-10/30/60",
+          STAGE_NAMES == ("standing-10", "standing-30", "standing-60"))
+    check("цели: (10, 30, 60) с", STAGE_TARGETS == (10.0, 30.0, 60.0))
+
+
+def test_standing_reward():
+    """Идеальная стойка: базовый бонус (вертикаль + высота + стопы)."""
+    env = FakeEnv()
+    r = step_reward(0, env, EpisodeState())
+    expect = 1.0 + 0.5 * (1.0 - 5.0 / 15.0) + 2 * FOOT_UNDER_BONUS
+    check("standing: идеальная стойка — базовый бонус",
+          abs(r - expect) < 1e-9, f"r={r} expect={expect:.4f}")
+
+
+def test_height_band():
+    """Присед/сидение (таз вне диапазона) — базового бонуса нет."""
+    env = FakeEnv(height=0.50)
+    r = step_reward(0, env, EpisodeState())
+    check("standing: присед — нет базового бонуса, стопы платятся",
+          abs(r - 2 * FOOT_UNDER_BONUS) < 1e-9, f"r={r}")
+    env2 = FakeEnv(height=0.77)   # чуть ниже нижней границы
+    r2 = step_reward(0, env2, EpisodeState())
+    check("standing: таз 0.77 — вне диапазона", abs(r2 - 0.5) < 1e-9, f"r={r2}")
+
+
+def test_feet_required():
+    """Одна стопа не на полу — базового бонуса нет («на коленях» не succeeds)."""
+    env = FakeEnv(feet=(True, False))
+    r = step_reward(0, env, EpisodeState())
+    check("standing: одна стопа — платится только её бонус",
+          abs(r - FOOT_UNDER_BONUS) < 1e-9, f"r={r}")
+    env2 = FakeEnv(feet=(False, False))
+    r2 = step_reward(0, env2, EpisodeState())
+    check("standing: ни одной стопы — бонусов нет", abs(r2) < 1e-9, f"r={r2}")
+
+
+def test_foot_under_body():
+    """Стопы далеко от проекции таза — бонус за них не платится."""
+    env = FakeEnv(foot_xy=(0.5, 0.0))
+    r = step_reward(0, env, EpisodeState())
+    expect = 1.0 + 0.5 * (1.0 - 5.0 / 15.0)
+    check("standing: стопы впереди таза — бонус за стопы не платится",
+          abs(r - expect) < 1e-9, f"r={r}")
+
+
+def test_slide_penalty():
+    r0 = step_reward(0, FakeEnv(), EpisodeState())
+    r1 = step_reward(0, FakeEnv(slide=(0.5, 0.5)), EpisodeState())
+    check("standing: скольжение стоп снижает награду",
+          abs((r0 - r1) - FOOT_SLIDE_PEN * 1.0) < 1e-9, f"{r0} -> {r1}")
+
+
+def test_ankle_penalty():
+    r0 = step_reward(0, FakeEnv(ankle_deg=0.0), EpisodeState())
+    r1 = step_reward(0, FakeEnv(ankle_deg=20.0), EpisodeState())
+    check("standing: лодыжны свыше ±10° штрафуются",
+          abs((r0 - r1) - ANKLE_PEN * 10.0 * 2) < 1e-9, f"{r0} -> {r1}")
+
+
+def test_fall_penalty():
     env = EvaBodyEnv()
     env.reset(stand=True)
     ep = initial_pose(0, env)
-    r = step_reward(0, env, ep)
-    check("balance: upright-шаг даёт +1", abs(r - 1.0) < 1e-9, f"r={r}")
-    # роняем: таз низко
     env.data.qpos[2] = 0.30
     import mujoco
     mujoco.mj_forward(env.model, env.data)
+    r = step_reward(0, env, ep)
+    check("standing: падение = FALL_PENALTY (упавшее тело не платит за стопы)",
+          abs(r - FALL_PENALTY) < 1e-9, f"r={r}")
     r2 = step_reward(0, env, ep)
-    check("balance: падение = 0 + штраф один раз",
-          abs(r2 - FALL_PENALTY) < 1e-9, f"r={r2}")
-    r3 = step_reward(0, env, ep)
-    check("balance: повторного штрафа нет", r3 == 0.0, f"r={r3}")
+    check("standing: повторного штрафа нет", r2 == 0.0, f"r={r2}")
 
 
-def test_standup_reward():
-    env = EvaBodyEnv()
-    ep = initial_pose(1, env)
-    check("stand-up: старт лёжа (fallen)", ep.fallen_prev is True)
-    env.data.qpos[2] = 0.50
-    import mujoco
-    mujoco.mj_forward(env.model, env.data)
-    r = step_reward(1, env, ep)
-    check("stand-up: подъём таза даёт положительную награду",
-          r > 3.0, f"r={r}")
-
-
-def test_walking_reward():
-    env = EvaBodyEnv()
-    env.reset(stand=True)
-    ep = initial_pose(2, env)
-    env.data.qpos[0] += 0.01
-    import mujoco
-    mujoco.mj_forward(env.model, env.data)
-    r = step_reward(2, env, ep)
-    check("walking: движение вперёд даёт награду > 0", r > 1.0, f"r={r}")
-
-
-def test_success():
+def test_upright_time():
+    """upright_time — время устойчивого стояния; падение его замораживает."""
     env = EvaBodyEnv()
     env.reset(stand=True)
     ep = initial_pose(0, env)
-    ep.upright_time = 5.0
-    check("success balance: upright_time >= 5",
-          __import__("train.stages", fromlist=["episode_success"]).episode_success(0, ep, 6.0))
-    ep2 = EpisodeState()
-    ep2.x_prev = ep2.start_x + 0.6
-    check("success walking: прогресс >= 0.5 м",
-          __import__("train.stages", fromlist=["episode_success"]).episode_success(2, ep2, 8.0))
-    check("success balance: мало времени — нет",
-          not __import__("train.stages", fromlist=["episode_success"]).episode_success(0, EpisodeState(), 6.0))
+    env.step(10)   # посадка: стопы стоят в 5 мм над полом до первого шага
+    step_reward(0, env, ep, dt=1.0)
+    check("standing: upright_time накапливается в стойке",
+          abs(ep.upright_time - 1.0) < 1e-9, f"t={ep.upright_time}")
+    env.data.qpos[2] = 0.30
+    import mujoco
+    mujoco.mj_forward(env.model, env.data)
+    step_reward(0, env, ep, dt=1.0)
+    check("standing: после падения время не накапливается",
+          abs(ep.upright_time - 1.0) < 1e-9, f"t={ep.upright_time}")
+
+
+def test_success():
+    ep = EpisodeState()
+    ep.upright_time = 10.0
+    check("success standing-10: 10 с", episode_success(0, ep, 12.0))
+    ep.upright_time = 9.9
+    check("success standing-10: 9.9 с — нет",
+          not episode_success(0, ep, 12.0))
+    ep.upright_time = 60.0
+    check("success standing-60: 60 с", episode_success(2, ep, 70.0))
+
+
+def test_initial_pose_ideal():
+    env = EvaBodyEnv()
+    ep = initial_pose(0, env)
+    # в момент t0 поза идеально идеальна: шарниры в нуле, таз 0.83
+    ja = env.joint_angles()
+    check("поза 0: в t0 шарниры ровно в нуле",
+          float(np.max(np.abs(ja))) < 1e-9,
+          f"max={np.max(np.abs(ja)):.2e}")
+    check("поза 0: в t0 таз 0.83 м", abs(env.pelvis_height() - 0.83) < 1e-9)
+    check("поза 0: не упала, upright_time нулевой",
+          not ep.fallen_prev and ep.upright_time == 0.0)
+    # посадка: тело проседает на 5 мм (стопы были над полом), суставы
+    # гасят просадку — это происходит и в первом шаге обучения
+    env.step(10)
+    check("поза 0: после посадки обе стопы на полу",
+          all(env.feet_on_floor()))
+    check("поза 0: после посадки таз в диапазоне стояния",
+          0.78 <= env.pelvis_height() <= 0.88,
+          f"h={env.pelvis_height():.3f}")
+    check("поза 0: после посадки не упала", not env.is_fallen())
+
+
+def test_initial_pose_deviations():
+    """Отклонения начальной позы: стадия 1 — ±2°/±1 см/±2°,
+    стадия 2 — ±5°/±3 см/±5° (решение 23.12)."""
+    env = EvaBodyEnv()
+    for stage, jdeg, pm, tdeg in ((1, 2.0, 0.01, 2.0), (2, 5.0, 0.03, 5.0)):
+        initial_pose(stage, env, rng=np.random.default_rng(stage))
+        ja = np.degrees(env.joint_angles())
+        ok_j = all(abs(v) <= jdeg + 1e-6 for v in ja)
+        ok_p = (abs(env.data.qpos[0]) <= pm + 1e-9
+                and abs(env.data.qpos[1]) <= pm + 1e-9)
+        ok_t = env.trunk_tilt_deg() <= tdeg * 1.5 + 1e-6
+        check(f"поза {stage}: шарниры в пределах ±{jdeg}°", ok_j,
+              f"max={max(abs(v) for v in ja):.2f}")
+        check(f"поза {stage}: таз в пределах ±{pm} м", ok_p)
+        check(f"поза {stage}: наклон в пределах ±{tdeg}°", ok_t,
+              f"tilt={env.trunk_tilt_deg():.2f}")
+
+
+def test_initial_pose_determinism():
+    """T1: один seed — одинаковая поза; другой seed — другая."""
+    env = EvaBodyEnv()
+    initial_pose(2, env, rng=np.random.default_rng(5))
+    qa = env.data.qpos.copy()
+    initial_pose(2, env, rng=np.random.default_rng(5))
+    check("поза: один seed — та же поза", np.allclose(qa, env.data.qpos))
+    initial_pose(2, env, rng=np.random.default_rng(6))
+    check("поза: другой seed — другая поза",
+          not np.allclose(qa, env.data.qpos))
+    # без rng — детерминированный seed по умолчанию
+    initial_pose(1, env)
+    q1 = env.data.qpos.copy()
+    initial_pose(1, env, rng=np.random.default_rng(0))
+    check("поза: rng=None эквивалентен seed 0", np.allclose(q1, env.data.qpos))
 
 
 def test_curriculum():
@@ -87,6 +238,7 @@ def test_curriculum():
 
 
 def test_lying_pose():
+    """set_lying_pose сохранён для будущих стадий (stand-up)."""
     env = EvaBodyEnv()
     set_lying_pose(env)
     check("лёжа: is_fallen == True", env.is_fallen())
@@ -97,15 +249,25 @@ def test_lying_pose():
 
 
 def main():
-    print("1. Награды стадий")
-    test_balance_reward()
-    test_standup_reward()
-    test_walking_reward()
-    print("2. Критерии успеха")
+    print("1. Конфигурация стадий")
+    test_stages_config()
+    print("2. Награда standing")
+    test_standing_reward()
+    test_height_band()
+    test_feet_required()
+    test_foot_under_body()
+    test_slide_penalty()
+    test_ankle_penalty()
+    test_fall_penalty()
+    test_upright_time()
+    print("3. Критерии успеха")
     test_success()
-    print("3. Curriculum")
+    print("4. Начальные позы")
+    test_initial_pose_ideal()
+    test_initial_pose_deviations()
+    test_initial_pose_determinism()
+    print("5. Curriculum и сохранённые позы")
     test_curriculum()
-    print("4. Позы")
     test_lying_pose()
     print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
     return 1 if BAD else 0

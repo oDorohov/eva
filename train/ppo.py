@@ -1,8 +1,8 @@
 """EVA — этап 3.2: PPO-политика и clip-update (torch, GPU).
 
 Контракты:
-- наблюдение = env.observation() (140,): база (pos, quat, linvel) +
-  углы и скорости 65 суставов;
+- наблюдение = env.observation() (142,): база (pos, quat, linvel) +
+  углы и скорости 65 суставов + 2 флага контакта стоп (docs/09 § 2);
 - действие = 65 целевых углов (рад) в нормированном пространстве
   [-1, 1] гауссовой политики; при применении клиппуются по
   joint_lo/joint_hi (env.set_targets клиппует сам);
@@ -20,7 +20,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-OBS_DIM = 140
+OBS_DIM = 142   # 140 базовых + 2 флага контакта стоп (standing, docs/09)
 ACT_DIM = 65
 
 
@@ -59,7 +59,7 @@ class ActorCritic(nn.Module):
         return d, val
 
     def act(self, obs: np.ndarray, deterministic: bool = False):
-        """Один шаг: obs (140,) -> (action (65,), logprob, value)."""
+        """Один шаг: obs (142,) -> (action (65,), logprob, value)."""
         with torch.no_grad():
             t = torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0)
             d, val = self.dist(t)

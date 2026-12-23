@@ -52,7 +52,7 @@ def test_ppo():
     opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
     env = EvaBodyEnv()
     buf = collect(policy, env, 200)
-    check("rollout: формы буфера", buf["obs"].shape == (200, 140)
+    check("rollout: формы буфера", buf["obs"].shape == (200, 142)
           and buf["acts"].shape == (200, 65) and buf["rew"].shape == (200,))
     adv = gae(buf["rew"].unsqueeze(1), buf["value"].unsqueeze(1),
               buf["done"].unsqueeze(1), 0.99, 0.95)
