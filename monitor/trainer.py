@@ -43,6 +43,7 @@ from monitor.ctrl import CtrlChannel  # noqa: E402
 from sim.env import EvaBodyEnv  # noqa: E402
 from train.ppo import (ActorCritic, action_to_targets,  # noqa: E402
                        ppo_update)
+from train.pushes import PushDisturber  # noqa: E402
 from train.stages import (STAGE_NAMES, Curriculum,  # noqa: E402
                           episode_success, initial_pose, step_reward)
 
@@ -107,7 +108,8 @@ def _load_weights_npz(path):
 
 
 def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
-                rollout_q=None, policy_mode="ppo", gate_steps=4096):
+                rollout_q=None, policy_mode="ppo", gate_steps=4096,
+                pushes=False):
     from monitor.bus import FrameBus, SRC_TRAIN
     torch.set_num_threads(1)   # spin-wait пула torch душит гибридные
                                # ядра i9: шаг среды падал в ~6 раз
@@ -120,6 +122,10 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     policy = ActorCritic()
     stubs = ([StubPolicy(seed0 + 1000 * worker_id + 7 * i)
               for i in range(n_envs)] if policy_mode == "stub" else None)
+    # эксперимент «возмущения»: по одному планировщику толчков на среду;
+    # seed фиксирован — временá и амплитуды толчков воспроизводимы (T1)
+    disturbers = ([PushDisturber(seed0 + 1000 * worker_id + 31 * j)
+                   for j in range(n_envs)] if pushes else None)
     stage = 0
     eps = [initial_pose(stage, e) for e in envs]
     ep_t0 = [e.data.time for e in envs]
@@ -175,6 +181,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     falls[j] = 0
                     ep_rew[j] = 0.0
                     need_goal[j] = True
+                    if disturbers is not None:
+                        disturbers[j].reset(envs[j].data.time)
             elif cmd == "weights":
                 if ver not in pending_weights:
                     pending_weights.append(ver)
@@ -258,7 +266,10 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             _acc[0] += _t1 - _t0
             _acc[1] += _t3 - _t2
             _acc[2] += time.perf_counter() - _t3
-            r = step_reward(stage, env, eps[j])
+            if disturbers is not None:
+                disturbers[j].maybe_push(env, env.data.time)
+            r = step_reward(stage, env, eps[j],
+                            pusher=disturbers[j] if disturbers else None)
             ep_rew[j] += r
             fallen = env.is_fallen()
             if fallen and not was_fallen[j]:
@@ -286,8 +297,17 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                        "balance_s": round(eps[j].upright_time, 3),
                        "falls": falls[j],
                        "success": succ, "stage": stage}
+                if disturbers is not None and disturbers[j].n_pushes:
+                    d = disturbers[j]
+                    rec["pushes"] = d.n_pushes
+                    rec["recovered"] = d.n_recovered
+                    rec["recovery_s"] = (
+                        round(float(np.mean(d.recovery_times)), 3)
+                        if d.recovery_times else None)
                 ep_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 ep_f.flush()
+                if disturbers is not None:
+                    disturbers[j].reset(env.data.time)
                 eps[j] = initial_pose(stage, env)
                 ep_t0[j] = env.data.time
                 was_fallen[j] = env.is_fallen()
@@ -369,8 +389,9 @@ def save_ckpt(run_dir, update, episodes, seed, policy=None, stage=0):
 
 
 def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
-                 max_updates, cmd, ep_q, rollout_q=None,
-                 policy_mode="ppo", log=print):
+                 max_updates, cmd, ep_q, warm_start=None,
+                 rollout_q=None,
+                 policy_mode="ppo", pushes=False, log=print):
     os.makedirs(run_dir, exist_ok=True)
     if os.environ.get("EVA_WDBG"):
         import faulthandler
@@ -383,7 +404,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
 
     log_rec({"type": "run_start", "ts": time.time(), "run_dir": run_dir,
              "workers": n_workers, "envs": n_envs, "seed": seed0,
-             "bus": bus_name, "policy": policy_mode})
+             "bus": bus_name, "policy": policy_mode, "pushes": bool(pushes)})
     rollout_q = rollout_q or Queue()
     n_streams = n_workers * n_envs
     chunks_per_upd = max(1, TARGET_ROWS // (n_streams * ROLL_T))
@@ -391,7 +412,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     workers = [Process(target=_run_worker,
                        args=(i, n_envs, seed0, wcmds[i], ep_q, bus_name,
                              run_dir, rollout_q, policy_mode,
-                             chunks_per_upd * ROLL_T),
+                             chunks_per_upd * ROLL_T, pushes),
                        daemon=True) for i in range(n_workers)]
     for w in workers:
         w.start()
@@ -405,6 +426,17 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     policy = ActorCritic()
     torch.set_num_threads(1)
     opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    if warm_start:
+        # дообучение с чекпоинта прошлого прогона: веса загружаем,
+        # оптимизатор и curriculum стартуют свежими (награда та же).
+        ck = torch.load(warm_start, map_location="cpu")
+        if ck.get("policy") is not None:
+            policy.load_state_dict(
+                {k: torch.as_tensor(v) for k, v in ck["policy"].items()})
+            log_rec({"type": "event", "ts": time.time(),
+                     "msg": f"warm start: {os.path.basename(warm_start)} "
+                            f"(update {ck.get('update')}, "
+                            f"stage {ck.get('stage')})"})
     curriculum = Curriculum()
     episodes: list = []
     update = 0
@@ -463,6 +495,13 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                 os.remove(os.path.join(wdir, f))
             except OSError:
                 pass
+
+    if warm_start:
+        # отдаём стартовые веса воркерам немедленно (v0), чтобы они не
+        # собирали первые чанки случайной политикой
+        broadcast_weights()
+        for ch in wcmds:
+            ch.put("weights", 0)
 
     def drain():
         nonlocal paused
@@ -687,10 +726,12 @@ def main() -> int:
     ap.add_argument("--bus", default=None)
     ap.add_argument("--policy", default="ppo", choices=("ppo", "stub"))
     ap.add_argument("--max-updates", type=int, default=10 ** 9)
+    ap.add_argument("--pushes", action="store_true",
+                    help="случайные толчки + награда за восстановление")
     a = ap.parse_args()
     _run_trainer(a.run_dir, a.workers, a.envs, a.seed, a.bus,
                  a.max_updates, CtrlChannel.create(), Queue(),
-                 policy_mode=a.policy)
+                 policy_mode=a.policy, pushes=a.pushes)
     return 0
 
 

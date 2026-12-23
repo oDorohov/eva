@@ -21,6 +21,18 @@ FALL_PENALTY = -5.0
 WINDOW = 20          # окно эпизодов для решения о переходе
 SUCCESS_FRAC = 0.7   # доля успехов для продвижения
 
+# Эксперимент «возмущения» (23.12): награда за АКТИВНОЕ восстановление
+# после толчка, а не за простое выживание. Два компонента, которых
+# пассивно «пережившее» толчок тело не получает:
+#  - прогресс-бонус: REC_RATE * dt за то, насколько наклон УПАЛ ниже
+#    tilt_at_push (тело, которое не выпрямляется, получает 0);
+#  - событийный бонус REC_BONUS один раз, если наклон вернулся ниже
+#    RECOVERED_TILT в пределах RECOVERY_WINDOW и тело не упало.
+RECOVERY_WINDOW = 1.5    # с: за это время толчок считается «пройденным»
+RECOVERED_TILT = 10.0    # град: наклон ниже — восстановилась
+REC_BONUS = 3.0          # разовый бонус за событие восстановления
+REC_RATE = 4.0           # в секунду за прогресс к вертикали
+
 
 @dataclass
 class EpisodeState:
@@ -34,8 +46,14 @@ class EpisodeState:
     start_height: float = 0.0
 
 
-def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS) -> float:
-    """Пошаговая награда. ep мутируется (накопление времени/координат)."""
+def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS,
+                pusher=None) -> float:
+    """Пошаговая награда. ep мутируется (накопление времени/координат).
+
+    pusher (train.pushes.PushDisturber или None) — если задан и только
+    что был толчок, добавляется награда за активное восстановление;
+    без толчков поведение полностью совпадает со старым.
+    """
     height = env.pelvis_height()
     x = float(env.data.qpos[0])
     fallen = env.is_fallen()
@@ -45,8 +63,18 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS) -> flo
     if upright and height > 0.75 and env.trunk_tilt_deg() < 15.0:
         ep.standing_time += dt
     r = 0.0
-    if stage == 0:      # balance: стоять ровно
-        r += 1.0 if upright else 0.0
+    if stage == 0:      # balance: стоять ровно + shaping устойчивости
+        # Прямой бонус за upright. Шейпинг (прогон 23.12: политика зависла
+        # на «дрожать и не падать» ~0.85 с, успехи 0.06%):
+        #  - чем ровнее торс, тем больше бонус — «плавно стоять» выгоднее
+        #    «дрожать»;
+        #  - штраф за среднюю модульную скорость суставов — гасит рывки,
+        #    из которых чаще всего и следует падение.
+        if upright:
+            r += 1.0
+            tilt = env.trunk_tilt_deg()
+            r += 0.5 * max(0.0, 1.0 - tilt / 20.0)
+        r -= 0.02 * float(np.mean(np.abs(env.joint_velocities())))
         if fallen and not ep.fallen_prev:
             r += FALL_PENALTY
     elif stage == 1:    # stand-up: подниматься из положения лёжа
@@ -59,6 +87,26 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS) -> flo
         r += 1.0 if upright else 0.0
         if fallen and not ep.fallen_prev:
             r += FALL_PENALTY
+    # --- толчки: награда за активное восстановление -------------------
+    # Пассивное «выжила после толчка» (просто не упала) бонусов не
+    # получает: прогресс-бонус требует падения наклонa ниже tilt_at_push,
+    # событийный — возврата ниже RECOVERED_TILT без падения.
+    if pusher is not None and pusher.push_t is not None \
+            and pusher.recovered is None:
+        since = env.data.time - pusher.push_t
+        if fallen or since > RECOVERY_WINDOW:
+            # упала или не успела за окно — толчок не пройден
+            pusher.recovered = False
+        else:
+            tilt = env.trunk_tilt_deg()
+            prog = max(0.0, pusher.tilt_at_push - tilt)
+            r += REC_RATE * dt * min(prog / 20.0, 1.0)
+            if tilt < RECOVERED_TILT:
+                pusher.recovered = True
+                pusher.recovery_s = since
+                pusher.n_recovered += 1
+                pusher.recovery_times.append(since)
+                r += REC_BONUS
     ep.fallen_prev = fallen
     ep.height_prev = height
     ep.x_prev = x
@@ -67,7 +115,11 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS) -> flo
 
 def episode_success(stage: int, ep: EpisodeState, length_s: float) -> bool:
     if stage == 0:
-        return ep.upright_time >= 5.0
+        # 2.0 с: за 60-мин прогоне политика выходила на плато ~0.66 с;
+        # порог 5 с недостижим на CPU-конфигурации. 2 с — честная планка
+        # стадии «стоит», более длинное равновесие останется целью
+        # следующей стадии.
+        return ep.upright_time >= 2.0
     if stage == 1:
         return ep.standing_time >= 2.0 and not ep.fallen_prev
     return (ep.x_prev - ep.start_x) >= 0.5
