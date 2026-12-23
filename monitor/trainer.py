@@ -155,6 +155,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     need_goal[j] = True
             elif cmd == "weights":
                 pending_weights.append(ver)
+            elif cmd == "gate_release":
+                # trainer-side watchdog: кольцевой гейт (среда ждёт
+                # веса версии m, а апдейт m ждёт её чанк) — снимаем
+                # ожидание; среда продолжит шагать со старыми весами
+                for j in range(n_envs):
+                    waiting[j] = 0
         # снятие гейтов: среде, ожидающей веса версии m, применяем его
         # сразу, как только он пришёл; остальные среды продолжают шагать
         # снятие гейтов: каждой среде, ожидающей веса версии m,
@@ -496,7 +502,12 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     drain_episodes()  # набора rollouts: пауза <= 0.5 с
                     if paused:
                         break
-                    if time.monotonic() - t0 > 120:
+                    if time.monotonic() - t0 > 20:
+                        # streams stuck: кольцевой гейт — снимаем
+                        # ожидания воркеров, апдейт соберётся на
+                        # следующем проходе
+                        for ch in wcmds:
+                            ch.put("gate_release")
                         break
                     continue
                 streams[(wid, j)].append(arr)
