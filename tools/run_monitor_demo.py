@@ -15,6 +15,7 @@ import argparse
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from multiprocessing import Process, Queue
@@ -43,6 +44,7 @@ def main() -> int:
     bus_demo = FrameBus(create=True)
     cmd_q = Queue()
     ep_q = Queue()
+    demo_q = Queue()
 
     trainer = Process(target=_run_trainer,
                       args=(run_dir, a.workers, a.envs, a.seed, bus_train.name,
@@ -52,7 +54,37 @@ def main() -> int:
     viewer = subprocess.Popen(
         [sys.executable, os.path.join(EVA, "monitor", "viewer_ext.py"),
          "--bus", bus_train.name, "--demo-bus", bus_demo.name])
-    srv = serve(run_dir, cmd_q, a.port)
+
+    def demo_watcher():
+        print("demo watcher: started", flush=True)
+        while True:
+            try:
+                c = demo_q.get(timeout=0.5)
+            except Exception:
+                continue
+            if c != "demo":
+                continue
+            try:
+                ck_dir = os.path.join(run_dir, "ckpts")
+                cks = sorted((os.path.join(ck_dir, f) for f in os.listdir(ck_dir)
+                              if f.startswith("ckpt_") and f.endswith(".pt")),
+                             key=os.path.getmtime) if os.path.isdir(ck_dir) else []
+                if not cks:
+                    print("demo: no checkpoint yet", flush=True)
+                    continue
+                subprocess.Popen([sys.executable,
+                                  os.path.join(EVA, "monitor", "demo_runner.py"),
+                                  "--ckpt", cks[-1], "--bus", bus_demo.name,
+                                  "--seconds", "900", "--realtime"])
+                print(f"demo launched: {cks[-1]} -> {bus_demo.name}",
+                      flush=True)
+            except BaseException:
+                import traceback
+                traceback.print_exc()
+                sys.stdout.flush()
+
+    threading.Thread(target=demo_watcher, daemon=True).start()
+    srv = serve(run_dir, cmd_q, a.port, demo_q=demo_q)
 
     print(f"run_dir : {run_dir}")
     print(f"dashboard: http://127.0.0.1:{a.port}")

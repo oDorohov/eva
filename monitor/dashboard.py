@@ -75,6 +75,7 @@ PAGE = """<!doctype html>
   <button onclick="cmd('pause')">Пауза</button>
   <button onclick="cmd('resume')">Продолжить</button>
   <button onclick="cmd('saveckpt')">Save checkpoint…</button>
+  <button onclick="cmd('demo')">Смотреть демо</button>
   <button onclick="cmd('stop')">Стоп (+save)</button>
   <span id="state"></span>
 </header>
@@ -120,6 +121,7 @@ poll();setInterval(poll,1000);
 class Handler(BaseHTTPRequestHandler):
     run_dir = ""
     cmd_q = None
+    demo_q = None
 
     def log_message(self, *a):
         pass
@@ -145,7 +147,10 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length) or b"{}")
         c = payload.get("cmd")
-        if c in ("pause", "resume", "stop", "saveckpt") and self.cmd_q:
+        if c == "demo" and self.demo_q is not None:
+            self.demo_q.put("demo")
+            self.send_response(200)
+        elif c in ("pause", "resume", "stop", "saveckpt") and self.cmd_q:
             self.cmd_q.put((c,))
             self.send_response(200)
         else:
@@ -154,9 +159,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def serve(run_dir, cmd_q, port=8766):
+def serve(run_dir, cmd_q, port=8766, demo_q=None):
     Handler.run_dir = run_dir
     Handler.cmd_q = cmd_q
+    Handler.demo_q = demo_q
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()

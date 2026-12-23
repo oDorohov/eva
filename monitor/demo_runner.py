@@ -24,8 +24,12 @@ from sim.env import EvaBodyEnv  # noqa: E402
 
 
 def run_demo(ckpt_path: str, bus_name: str | None = None,
-             trace_steps: int | None = None):
-    """Прогнать детерминированное демо; вернуть trace (список хешей qpos)."""
+             trace_steps: int | None = None, realtime: bool = False):
+    """Прогнать детерминированное демо; вернуть trace (список хешей qpos).
+
+    realtime=True: шаг с темпом реального времени (120 Гц wall-clock),
+    чтобы демо можно было рассматривать в вьюере, а не мельком.
+    """
     import torch
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     seed = int(ck.get("seed", 0))
@@ -41,9 +45,15 @@ def run_demo(ckpt_path: str, bus_name: str | None = None,
     ep = 0
     reward = 0.0
     t0 = env.data.time
+    wall0 = time.perf_counter()
     while trace_steps is None or steps < trace_steps:
         env.step(1)
         steps += 1
+        if realtime:
+            target = wall0 + steps / FPS
+            lag = target - time.perf_counter()
+            if lag > 0:
+                time.sleep(lag)
         reward += 1.0 / FPS
         if trace_steps is not None:
             trace.append(hashlib.sha1(env.data.qpos.tobytes()).hexdigest())
@@ -69,9 +79,11 @@ def main() -> int:
     ap.add_argument("--bus", default=None)
     ap.add_argument("--trace", type=int, default=None)
     ap.add_argument("--seconds", type=float, default=None)
+    ap.add_argument("--realtime", action="store_true",
+                    help="темп реального времени (120 Гц wall-clock)")
     a = ap.parse_args()
     steps = a.trace or (int(a.seconds * FPS) if a.seconds else None)
-    tr = run_demo(a.ckpt, a.bus, steps)
+    tr = run_demo(a.ckpt, a.bus, steps, realtime=a.realtime)
     if tr:
         print("demo trace sha1[0..2]:", tr[0], tr[1], tr[2])
     return 0
