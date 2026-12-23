@@ -30,6 +30,7 @@ SUCCESS_FRAC = 0.7   # доля успехов для продвижения
 #    RECOVERED_TILT в пределах RECOVERY_WINDOW и тело не упало.
 RECOVERY_WINDOW = 1.5    # с: за это время толчок считается «пройденным»
 RECOVERED_TILT = 10.0    # град: наклон ниже — восстановилась
+PUSH_DETECT_DEG = 2.0    # град: настолько сдвиг тела = «толчокдействителен»
 REC_BONUS = 3.0          # разовый бонус за событие восстановления
 REC_RATE = 4.0           # в секунду за прогресс к вертикали
 
@@ -91,17 +92,23 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS,
     # Пассивное «выжила после толчка» (просто не упала) бонусов не
     # получает: прогресс-бонус требует падения наклонa ниже tilt_at_push,
     # событийный — возврата ниже RECOVERED_TILT без падения.
+    # Событийный бонус ЗАСЛУЖИВАЕТСЯ только после того, как толчок
+    # реально сдвинул тело (наклон превысил tilt_at_push на
+    # PUSH_DETECT_DEG): иначе стоящему ровно телу бонус капал бы в шаге
+    # толчка, до всякой физики (дымовой прогон 23.12: recovery_s = 0.0).
     if pusher is not None and pusher.push_t is not None \
             and pusher.recovered is None:
         since = env.data.time - pusher.push_t
+        tilt = env.trunk_tilt_deg()
+        if tilt > pusher.tilt_at_push + PUSH_DETECT_DEG:
+            pusher.disturbed = True
         if fallen or since > RECOVERY_WINDOW:
             # упала или не успела за окно — толчок не пройден
             pusher.recovered = False
         else:
-            tilt = env.trunk_tilt_deg()
             prog = max(0.0, pusher.tilt_at_push - tilt)
             r += REC_RATE * dt * min(prog / 20.0, 1.0)
-            if tilt < RECOVERED_TILT:
+            if pusher.disturbed and tilt < RECOVERED_TILT:
                 pusher.recovered = True
                 pusher.recovery_s = since
                 pusher.n_recovered += 1

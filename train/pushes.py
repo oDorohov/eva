@@ -35,6 +35,7 @@ class PushDisturber:
         self.kick_deg = kick_deg
         self.push_t: float | None = None    # env-время последнего толчка
         self.tilt_at_push: float = 0.0     # наклон в момент толчка
+        self.disturbed: bool = False       # толчок реально сдвинул тело?
         self.last_kick_deg: float = 0.0
         self.n_pushes: int = 0
         self.n_recovered: int = 0
@@ -50,6 +51,7 @@ class PushDisturber:
         self._next = t0 + float(self.rng.uniform(*self.first_s))
         self.push_t = None
         self.tilt_at_push = 0.0
+        self.disturbed = False
         self.last_kick_deg = 0.0
         self.n_pushes = 0
         self.n_recovered = 0
@@ -74,6 +76,7 @@ class PushDisturber:
         self._apply_kick(env)
         self.push_t = t
         self.tilt_at_push = env.trunk_tilt_deg()
+        self.disturbed = False
         self.n_pushes += 1
         self.recovered = None
         self.recovery_s = None

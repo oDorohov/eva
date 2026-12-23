@@ -156,25 +156,50 @@ def test_progress_bonus():
 
 
 def test_event_bonus_once():
-    """Возврат ниже RECOVERED_TILT — разовый бонус; повтор не капает."""
-    d = scripted_pusher()
-    env = FakeEnv(tilt=RECOVERED_TILT - 2.0, time=0.5)   # 8° — upright
+    """Событийный бонус: только после реального сдвига тела и один раз."""
+    d = scripted_pusher()          # tilt_at_push = 30°
+    # 1) толчок должен реально сдвинуть тело: наклон выше tilt_at_push+2°
+    env = FakeEnv(tilt=35.0, time=0.1)
     r1 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
+    check("событие: сдвиг тела фиксируется", d.disturbed is True)
+    check("событие: сдвиг без возврата — без бонуса", r1 == 0.0, f"r={r1:.4f}")
+    # 2) возврат ниже порога в пределах окна — событийный бонус
+    env.data.time = 0.3
+    env._tilt = RECOVERED_TILT - 2.0   # 8° — upright
+    r2 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
     # upright(1.0) + наклон-бонус 0.5*(1-8/20)=0.3 + прогресс 4*DT*1.0
     # + событийный REC_BONUS
-    expect1 = 1.0 + 0.3 + REC_RATE * DT * 1.0 + REC_BONUS
-    check("событие: восстановление ниже порога даёт REC_BONUS",
-          abs(r1 - expect1) < 1e-9, f"r={r1:.4f} expect={expect1:.4f}")
+    expect2 = 1.0 + 0.3 + REC_RATE * DT * 1.0 + REC_BONUS
+    check("событие: восстановление после сдвига даёт REC_BONUS",
+          abs(r2 - expect2) < 1e-9, f"r={r2:.4f} expect={expect2:.4f}")
     check("событие: статус восстановлена", d.recovered is True
-          and d.recovery_s == 0.5 and d.n_recovered == 1)
-    # следующий шаг в пределах окна: событие разрешено (recovered=True),
+          and d.recovery_s == 0.3 and d.n_recovered == 1)
+    # 3) следующий шаг в пределах окна: событие разрешено (recovered=True),
     # весь блок толчка пропускается — остаётся только базовая награда
-    env.data.time = 0.6
-    r2 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
-    expect2 = 1.0 + 0.3
-    check("событие: повторного REC_BONUS нет", abs(r2 - expect2) < 1e-9,
-          f"r={r2:.4f}")
+    env.data.time = 0.4
+    r3 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
+    expect3 = 1.0 + 0.3
+    check("событие: повторного REC_BONUS нет", abs(r3 - expect3) < 1e-9,
+          f"r={r3:.4f}")
     check("событие: счётчик восстановлений не растёт", d.n_recovered == 1)
+
+
+def test_trivial_push_no_bonus():
+    """Толчок, который не сдвинул тело, бонусов не приносит: без него
+    стоящему ровно телу +3 капали бы в шаге толчка до всякой физики."""
+    d = scripted_pusher(tilt_at_push=5.0)
+    env = FakeEnv(tilt=5.0, time=0.0)
+    r0 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
+    r_base = step_reward(0, FakeEnv(tilt=5.0, time=0.0), fresh_ep(), dt=DT)
+    check("тривиальный толчок: в шаге толчка бонуса нет",
+          abs(r0 - r_base) < 1e-9, f"r={r0:.4f} base={r_base:.4f}")
+    check("тривиальный толчок: disturbed не ставится", d.disturbed is False)
+    # окно истекло, тело так и не сдвинулось
+    env.data.time = 2.0
+    r2 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
+    r_base2 = step_reward(0, FakeEnv(tilt=5.0, time=2.0), fresh_ep(), dt=DT)
+    check("тривиальный толчок: recovered False и без бонуса",
+          d.recovered is False and abs(r2 - r_base2) < 1e-9)
 
 
 def test_failures_no_bonus():
@@ -235,6 +260,7 @@ def main():
     print("2. Награда за активное восстановление")
     test_progress_bonus()
     test_event_bonus_once()
+    test_trivial_push_no_bonus()
     test_failures_no_bonus()
     print("3. Совместимость и реальная среда")
     test_no_pusher_unchanged()

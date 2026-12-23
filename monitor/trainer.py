@@ -728,9 +728,12 @@ def main() -> int:
     ap.add_argument("--max-updates", type=int, default=10 ** 9)
     ap.add_argument("--pushes", action="store_true",
                     help="случайные толчки + награда за восстановление")
+    ap.add_argument("--warm-start", default=None,
+                    help="путь к ckpt_<N>.pt: дообучение с прошлых весов")
     a = ap.parse_args()
     _run_trainer(a.run_dir, a.workers, a.envs, a.seed, a.bus,
                  a.max_updates, CtrlChannel.create(), Queue(),
+                 warm_start=a.warm_start,
                  policy_mode=a.policy, pushes=a.pushes)
     return 0
 

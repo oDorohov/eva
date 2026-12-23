@@ -35,6 +35,7 @@ KICKS = [(10.0, 1.0), (20.0, 1.0), (35.0, 1.0),
 SETTLE_S = 1.0
 WATCH_S = 4.0
 RECOVERED_TILT = 10.0
+STAND_HEIGHT = 0.70    # м: таз выше — «снова стоит» (как upright в stages)
 HOLD_S = 0.3
 
 
@@ -83,10 +84,14 @@ def trial(env, net, deg: float, side: float) -> dict:
         env.step(1)
         t = env.data.time - t_push
         tilt = env.trunk_tilt_deg()
+        h = env.pelvis_height()
         max_tilt = max(max_tilt, tilt)
         if env.is_fallen() and fall_t is None:
             fall_t = t
-        if tilt < RECOVERED_TILT:
+        # восстановилась = СТОИТ: наклон ниже порога И таз выше
+        # STAND_HEIGHT (иначе «вернула торс на коленях» считалось бы
+        # восстановлением, хотя тело всё ещё fallen)
+        if tilt < RECOVERED_TILT and h > STAND_HEIGHT:
             if hold_start is None:
                 hold_start = t
             if recovered_t is None and t - hold_start >= HOLD_S:
@@ -96,7 +101,8 @@ def trial(env, net, deg: float, side: float) -> dict:
     return dict(kick=deg, side=side, survived=fall_t is None,
                 fall_t=fall_t, max_tilt=max_tilt,
                 recovered=recovered_t is not None,
-                recovery_s=recovered_t)
+                recovery_s=recovered_t,
+                h_end=env.pelvis_height(), tilt_end=env.trunk_tilt_deg())
 
 
 def resolve_ckpt(p: str) -> str:
