@@ -82,8 +82,13 @@ def test_control(tmp):
     recs = read_metrics(run_dir)
     check("stop завершает trainer и пишет run_end",
           any(r["type"] == "run_end" for r in recs))
+    ck_files = sorted(os.listdir(os.path.join(run_dir, "ckpts")))
+    end_up = next((r["update"] for r in recs if r["type"] == "run_end"), -1)
+    # финальный save_ckpt может совпасть по номеру с ручным (между
+    # командами не успевает пройти апдейт) — os.replace перезапишет тот
+    # же файл; важно, что финальный чекпоинт существует
     check("stop сохраняет финальный checkpoint",
-          len(os.listdir(os.path.join(run_dir, "ckpts"))) >= 2)
+          any(f == f"ckpt_{end_up}.pt" for f in ck_files), str(ck_files))
 
 
 def _run_seed(run_dir, bus_name):
@@ -127,10 +132,28 @@ def test_determinism(tmp):
     # (update=4) приходится на разный wall-clock: с мониторингом воркеры
     # медленнее и в момент стопа находятся в другой фазе эпизода.
     # Сравниваем общий префикс — он и есть инвариант T1.
-    n = min(len(eps1), len(eps2))
+    # Порядок записи эпизодов между воркерами зависит от wall-clock
+    # (дрен по arrival), а последний незавершённый эпизод каждой среды
+    # обрывается в момент стопа по-разному. Инвариант T1 — по среде:
+    # последовательность её эпизодов (в порядке ep) идентична на общем
+    # префиксе; сравниваем пер-группу, а не глобально.
+    groups = {}
+    for r in eps1 + eps2:
+        groups.setdefault((r[0], r[1]), {"a": [], "b": []})
+    n_a = len(eps1)
+    for r in eps1:
+        groups[(r[0], r[1])]["a"].append(r)
+    for r in eps2:
+        groups[(r[0], r[1])]["b"].append(r)
+    ok_t1, detail = True, []
+    for k, g in sorted(groups.items()):
+        na, nb = len(g["a"]), len(g["b"])
+        n = min(na, nb)
+        same = n >= 10 and g["a"][:n] == g["b"][:n]
+        ok_t1 = ok_t1 and same
+        detail.append(f"{k}:{n}/{na}/{nb}")
     check("T1: последовательность эпизодов идентична при вкл/выкл мониторинга",
-          n >= 10 and eps1[:n] == eps2[:n],
-          f"общий префикс {n} из {len(eps1)}/{len(eps2)}")
+          ok_t1, " ".join(detail))
     bus.unlink()
 
 

@@ -190,8 +190,14 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                             print(f" w{worker_id} apply v{ver} env{j}",
                                   flush=True)
         if applied_any:
+            # чистим только то, что применено всем и никто не ждёт:
+            # отставшая среда может требовать старую версию, а по
+            # max_applied мы её уже выкинули — и ждала бы до watchdog'а
+            # (wall-clock → расходимость T1)
             pending_weights = [v for v in pending_weights
-                               if v > max_applied]
+                               if v > max_applied
+                               or v in waiting]
+            pending_weights = pending_weights[-8:]
         if paused:
             time.sleep(0.05)
             continue
@@ -269,9 +275,15 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                       flush=True)
             if policy_mode == "ppo" and steps_cnt[j] % gate_steps == 0:
                 m = steps_cnt[j] // gate_steps
+                # применяем версию m-1, НЕ m: v_m рождается апдейтом m,
+                # который ждёт чанк m от этой же среды — если гейт требует
+                # v_m до того, как чанк ушёл тренера, кольцо замыкается
+                # (среда стоит на гейте, чанк не растёт). v_{m-1} отравлена
+                # задолго до границы шага, поэтому ожидание исчезает.
+                target = m - 1
                 hit = None
                 for idx, ver in enumerate(pending_weights):
-                    if ver == m:
+                    if ver == target:
                         hit = idx
                         break
                 if hit is not None:
@@ -281,12 +293,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         policy.load_state_dict(
                             {k: torch.as_tensor(v)
                              for k, v in np.load(path).items()})
-                else:
+                elif target > 0:
                     # гейт не блокирует воркер целиком: среда ждёт веса,
                     # соседи продолжают шагать; снятие — выше по коду
-                    waiting[j] = m
+                    waiting[j] = target
                     if os.environ.get("EVA_WDBG"):
-                        print(f" w{worker_id} env{j} GATE wait m={m}",
+                        print(f" w{worker_id} env{j} GATE wait m={target}",
                               flush=True)
 
 
@@ -563,6 +575,11 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                              "msg": f"autosave {update}"})
     except StopIteration:
         pass
+    # финальный дрен: воркеры могли дописать эпизоды после последнего
+    # дрена; без settle хвост списка эпизодов зависел бы от wall-clock
+    # (инвариант T1 на хвосте)
+    time.sleep(0.5)
+    drain_episodes()
     save_ckpt(run_dir, update, episodes, seed0,
               policy=policy if policy_mode == "ppo" else None,
               stage=curriculum.stage)
