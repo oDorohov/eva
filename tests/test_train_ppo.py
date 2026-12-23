@@ -1,0 +1,88 @@
+"""EVA — этап 3.2: smoke-тесты PPO (rollout, GAE, clip-update,
+преобразование действия в целевые углы)."""
+import sys
+
+sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+
+from sim.env import EvaBodyEnv  # noqa: E402
+from train.ppo import (ActorCritic, PPOCfg, action_to_targets,  # noqa: E402
+                       gae, ppo_update)
+from train.stages import EpisodeState, initial_pose, step_reward  # noqa: E402
+
+OK, BAD = [], []
+
+
+def check(name, cond, detail=""):
+    (OK if cond else BAD).append(name)
+    print(f"  [{'OK ' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+
+def collect(policy, env, T=200):
+    ep = initial_pose(0, env)
+    obs, acts, logps, vals, rews, dones = [], [], [], [], [], []
+    for t in range(T):
+        o = env.observation()
+        a, lp, v = policy.act(o, deterministic=False)
+        env.set_targets(action_to_targets(a, env.joint_lo, env.joint_hi))
+        env.step(1)
+        r = step_reward(0, env, ep)
+        done = env.is_fallen() or env.data.time - ep.height_prev >= 1e9  # never
+        obs.append(o)
+        acts.append(a)
+        logps.append(lp)
+        vals.append(v)
+        rews.append(r)
+        dones.append(1.0 if done else 0.0)
+        if done:
+            ep = initial_pose(0, env)
+    z = lambda lst, n: torch.tensor(lst, dtype=torch.float32).reshape(len(lst), n)  # noqa: E731
+    return {"obs": torch.tensor(np.array(obs), dtype=torch.float32),
+            "acts": torch.tensor(np.array(acts), dtype=torch.float32),
+            "logp": torch.tensor(logps, dtype=torch.float32),
+            "value": torch.tensor(vals, dtype=torch.float32),
+            "rew": torch.tensor(rews, dtype=torch.float32),
+            "done": torch.tensor(dones, dtype=torch.float32)}
+
+
+def test_ppo():
+    torch.manual_seed(0)
+    policy = ActorCritic()
+    opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    env = EvaBodyEnv()
+    buf = collect(policy, env, 200)
+    check("rollout: формы буфера", buf["obs"].shape == (200, 140)
+          and buf["acts"].shape == (200, 65) and buf["rew"].shape == (200,))
+    adv = gae(buf["rew"].unsqueeze(1), buf["value"].unsqueeze(1),
+              buf["done"].unsqueeze(1), 0.99, 0.95)
+    check("gae: форма (T,1) и конечность", adv.shape == (200, 1)
+          and torch.isfinite(adv).all())
+    buf1 = {k: v.unsqueeze(1) for k, v in buf.items()}
+    s1 = ppo_update(buf1, policy, opt, PPOCfg())
+    check("ppo_update: лоссы конечны",
+          all(np.isfinite(list(s1.values()))), str(s1))
+    s2 = ppo_update(buf1, policy, opt, PPOCfg())
+    check("ppo_update: второй апдейт конечен",
+          all(np.isfinite(list(s2.values()))), str(s2))
+    a, lp, v = policy.act(env.observation(), deterministic=True)
+    check("deterministic act: форма (65,) и конечность",
+          a.shape == (65,) and np.isfinite(a).all() and np.isfinite(lp))
+    lo = env.joint_lo
+    hi = env.joint_hi
+    tgt = action_to_targets(a, lo, hi)
+    check("targets внутри joint-ограничений",
+          bool(((tgt >= lo - 1e-9) & (tgt <= hi + 1e-9)).all()))
+    check("grads flowing", any(p.grad is not None and p.grad.abs().sum() > 0
+                               for p in policy.parameters()))
+
+
+def main():
+    print("1. PPO smoke")
+    test_ppo()
+    print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
+    return 1 if BAD else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

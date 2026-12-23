@@ -23,6 +23,7 @@ from multiprocessing import Process, Queue
 sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 
 from monitor.bus import FrameBus  # noqa: E402
+from monitor.ctrl import CtrlChannel  # noqa: E402
 from monitor.dashboard import serve  # noqa: E402
 from monitor.trainer import _run_trainer  # noqa: E402
 
@@ -42,7 +43,7 @@ def main() -> int:
     os.makedirs(run_dir, exist_ok=True)
     bus_train = FrameBus(create=True)
     bus_demo = FrameBus(create=True)
-    cmd_q = Queue()
+    cmd_q = CtrlChannel.create()
     ep_q = Queue()
     demo_q = Queue()
 
@@ -96,7 +97,7 @@ def main() -> int:
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass
-    cmd_q.put(("stop",))
+    cmd_q.put("stop")
     trainer.join(timeout=30)
     viewer.terminate()
     srv.shutdown()

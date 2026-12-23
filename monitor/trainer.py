@@ -1,23 +1,29 @@
-"""EVA — monitoring, trainer-скелет (этап 3.0.3).
+"""EVA — monitoring + training, trainer-скелет (этапы 3.0.3 / 3.3).
 
-Процесс обучения: пул воркеров (вариант B из docs/08 § 7), каждый
-воркер шагает M сред EvaBodyEnv со стабовой политикой (заглушка вместо
-PPO: цель эпизода — случайный набор углов в средних 60% диапазонов;
-реальная политика подменится в этапе 3.x без изменения контуров
-мониторинга).
+Процесс обучения: пул воркеров (вариант B из docs/08 § 7). Каждый
+воркер шагает M сред EvaBodyEnv:
+- --policy ppo (дефолт, этап 3): политика ActorCritic; веса приходят
+  от trainer'а командой "weights"; rollouts уходят в trainer'а,
+  который делает PPO clip-update и рассылает веса обратно;
+- --policy stub: стабовая политика (случайный набор углов на эпизод) —
+  для демонстрационных прогонов мониторинга без обучения.
 
 Trainer:
-  - собирает посepisodeльные метрики из очередей воркеров и пишет
-    runs/<ts>/metrics.jsonl (append-only);
-  - слушает mailbox-команды из дашборда: pause / resume / stop /
-    saveckpt и пересылает их в отдельные очереди воркеров;
-  - сохраняет checkpoint'ы runs/<ts>/ckpts/ckpt_<update>.pt
-    (атомарно: временный файл + os.replace);
+  - mailbox-команды дашборда: pause / resume / stop / saveckpt;
+    плюс внутренние: publish / stage / weights для воркеров;
+  - пишет runs/<ts>/metrics.jsonl (append-only: run_start, episode,
+    update, event, run_end);
+  - checkpoint'ы runs/<ts>/ckpts/ckpt_<update>.pt атомарно
+    (tmp + os.replace); автосохранение каждые AUTO_SAVE_UPDATES
+    updates или AUTO_SAVE_S секунд; хранится последних KEEP_LAST;
+  - curriculum-стадии (train.stages.Curriculum): переходы шлются
+    воркерам командой "stage" и пишутся в метрики;
   - выбранная среда (worker 0, env 0) публикуется через FrameBus 30 Гц.
 
-Инвариант RNG (docs/08 § 3): seed'ы сред и стабовой политики
-инициализируются только здесь и в воркерах; компоненты мониторинга
-training-поток не трогают (детерминированный тест T1 — tests/test_monitor_trainer.py).
+Инвариант RNG (docs/08 § 3): training-RNG (seed'ы torch у воркеров,
+seed'ы сред) живут только здесь и в воркерах; компоненты мониторинга
+(busrviewer/dashboard/demo) training-поток и его RNG не трогают
+(детерминированный тест T1 — tests/test_monitor_trainer.py).
 """
 from __future__ import annotations
 
@@ -31,16 +37,32 @@ from multiprocessing import Process, Queue
 sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 
 import numpy as np  # noqa: E402
+import torch  # noqa: E402
 
+from monitor.ctrl import CtrlChannel  # noqa: E402
 from sim.env import EvaBodyEnv  # noqa: E402
+from train.ppo import (ActorCritic, action_to_targets,  # noqa: E402
+                       ppo_update)
+from train.stages import (STAGE_NAMES, Curriculum,  # noqa: E402
+                          episode_success, initial_pose, step_reward)
 
 FPS = 120
 PUBLISH_HZ = 30
-EPISODE_MAX_S = 10.0
-SUCCESS_BALANCE_S = 5.0
-STAGE = 0          # curriculum: 0=balance (этап 3.x переключит)
-STAGE_NAMES = ("balance", "stand-up", "walking")
-BATCH_EPISODES = 8
+ROLL_T = 256          # строк transition'ов на один rollout-чанк
+TARGET_ROWS = 2048    # строк transition'ов на один PPO update
+BATCH_EPISODES = 8    # эпизодов на update в stub-режиме
+EPISODE_MAX_S = {"balance": 10.0, "stand-up": 15.0, "walking": 10.0}
+STAGE = 0             # совместимость: начальная стадия
+STAGE_NAMES_T = STAGE_NAMES
+AUTO_SAVE_UPDATES = 500
+AUTO_SAVE_S = 300.0
+KEEP_LAST = 10
+
+# Прогрев ленивой цепочки импортов torch.optim (dynamo/sympy) ДО spawn
+# воркеров: в живом прогоне конструктор Adam внутри trainer-треда,
+# пока spawn-дети грузили torch+mujoco, висел на import-lock'ах
+# десятки секунд (faulthandler-стек: adam.py -> _compile -> dynamo).
+torch.optim.Adam(torch.nn.Linear(1, 1).parameters(), lr=0.0)
 
 
 class StubPolicy:
@@ -67,91 +89,232 @@ class StubPolicy:
         return goal
 
 
-def _run_worker(worker_id, n_envs, seed0, wcmd_q, ep_q, bus_name):
+def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
+                rollout_q=None, policy_mode="ppo", gate_steps=4096):
     from monitor.bus import FrameBus, SRC_TRAIN
+    torch.set_num_threads(1)   # spin-wait пула torch душит гибридные
+                               # ядра i9: шаг среды падал в ~6 раз
     bus = FrameBus(name=bus_name, create=False) if bus_name else None
     envs = [EvaBodyEnv() for _ in range(n_envs)]
-    policies = [StubPolicy(seed0 + 1000 * worker_id + 7 * i)
-                for i in range(n_envs)]
+    torch.manual_seed(seed0 + 1000 * worker_id)
+    if os.environ.get("EVA_WDBG"):
+        import faulthandler
+        faulthandler.dump_traceback_later(6, repeat=True)
+    policy = ActorCritic()
+    stubs = ([StubPolicy(seed0 + 1000 * worker_id + 7 * i)
+              for i in range(n_envs)] if policy_mode == "stub" else None)
+    stage = 0
+    eps = [initial_pose(stage, e) for e in envs]
+    ep_t0 = [e.data.time for e in envs]
+    was_fallen = [e.is_fallen() for e in envs]
+    falls = [0] * n_envs
+    pub_cnt = [0] * n_envs
     publish = (worker_id, -1)
     paused = False
     ep_ids = [0] * n_envs
-    states = [None] * n_envs          # None = эпизод не начат
+    buf = [[] for _ in range(n_envs)]
+    ep_rew = [0.0] * n_envs
+    need_goal = [True] * n_envs
+    steps_cnt = [0] * n_envs
+    pending_weights = []
+    waiting = [0] * n_envs   # версия гейта, ожидающая весов (0 = не ждёт)
+    # Эпизоды — не через mp.Queue (на Windows pipe+feeder даёт
+    # блокировки и отставание семафора), а в свой JSONL-файл воркера;
+    # trainer читает его инкрементально с офсетом.
+    ep_path = os.path.join(run_dir, f"ep_{worker_id}.jsonl")
+    ep_f = open(ep_path, "a", encoding="utf-8")
     while True:
+        # Управление через shared-memory CtrlChannel: mp.Queue на
+        # Windows блокируется на пустых get_nowait/qsize и отстаёт
+        # семафором от pipe (см. monitor/ctrl.py).
         while True:
-            try:
-                cmd = wcmd_q.get_nowait()
-            except Exception:
+            c = ctrl.poll()
+            if c is None:
                 break
-            if cmd[0] == "pause":
+            cmd, ver = c
+            if os.environ.get("EVA_WDBG"):
+                print(f" w{worker_id} cmd={cmd} ver={ver}", flush=True)
+            if cmd == "pause":
                 paused = True
-            elif cmd[0] == "resume":
+            elif cmd == "resume":
                 paused = False
-            elif cmd[0] == "stop":
+            elif cmd == "stop":
                 if bus is not None:
                     bus.close()
                 return
-            elif cmd[0] == "publish":
-                publish = (worker_id, cmd[1])
+            elif cmd == "publish":
+                publish = (worker_id, ver)
+            elif cmd == "stage":
+                stage = ver
+                for j in range(n_envs):
+                    eps[j] = initial_pose(stage, envs[j])
+                    ep_t0[j] = envs[j].data.time
+                    was_fallen[j] = envs[j].is_fallen()
+                    falls[j] = 0
+                    ep_rew[j] = 0.0
+                    need_goal[j] = True
+            elif cmd == "weights":
+                pending_weights.append(ver)
+        # снятие гейтов: среде, ожидающей веса версии m, применяем его
+        # сразу, как только он пришёл; остальные среды продолжают шагать
+        # снятие гейтов: каждой среде, ожидающей веса версии m,
+        # применяем ровно v_m (не ближайшую доступную — иначе одна
+        # среда "съедала" версию другой и ждала её вечно); версии
+        # удаляем из pending, когда все ждущие их закрыты
+        max_applied = 0
+        applied_any = False
+        for j in range(n_envs):
+            if waiting[j] and policy_mode == "ppo":
+                hit = None
+                for idx, ver in enumerate(pending_weights):
+                    if ver == waiting[j]:
+                        hit = idx
+                        break
+                if hit is not None:
+                    ver = pending_weights[hit]
+                    path = os.path.join(run_dir, "weights", f"w_{ver}.npz")
+                    if os.path.exists(path):
+                        policy.load_state_dict(
+                            {k: torch.as_tensor(v)
+                             for k, v in np.load(path).items()})
+                        waiting[j] = 0
+                        applied_any = True
+                        max_applied = max(max_applied, ver)
+                        if os.environ.get("EVA_WDBG"):
+                            print(f" w{worker_id} apply v{ver} env{j}",
+                                  flush=True)
+        if applied_any:
+            pending_weights = [v for v in pending_weights
+                               if v > max_applied]
         if paused:
             time.sleep(0.05)
             continue
         for j, env in enumerate(envs):
-            st = states[j]
-            if st is None:
-                env.reset(stand=True)
-                st = states[j] = {"t0": env.data.time, "reward": 0.0,
-                                  "falls": 0, "was_fallen": env.is_fallen(),
-                                  "balance": None, "steps": 0,
-                                  "goal": policies[j].new_episode_goal(env)}
-                env.set_targets(st["goal"])
+            if waiting[j]:
+                continue
+            o = env.observation()
+            if policy_mode == "ppo":
+                with torch.no_grad():
+                    a, lp, v = policy.act(o)
+                tgt = action_to_targets(a, env.joint_lo, env.joint_hi)
+            else:
+                if need_goal[j]:
+                    tgt = stubs[j].new_episode_goal(env)
+                    need_goal[j] = False
+                a, lp, v = np.zeros(65), 0.0, 0.0
+            env.set_targets(tgt)
             env.step(1)
-            st["steps"] += 1
-            t = env.data.time - st["t0"]
+            r = step_reward(stage, env, eps[j])
+            ep_rew[j] += r
             fallen = env.is_fallen()
-            if fallen and not st["was_fallen"]:
-                st["falls"] += 1
-                if st["balance"] is None:
-                    st["balance"] = t
-            st["was_fallen"] = fallen
-            st["reward"] += (0.0 if fallen else 1.0) / FPS
+            if fallen and not was_fallen[j]:
+                falls[j] += 1
+            was_fallen[j] = fallen
+            t = env.data.time - ep_t0[j]
+            done = fallen or t >= EPISODE_MAX_S[STAGE_NAMES[stage]]
+            if policy_mode == "ppo":
+                buf[j].append(np.concatenate([
+                    o, a, np.array([lp, v, r, 1.0 if done else 0.0],
+                                   dtype=np.float32)]))
+            pub_cnt[j] += 1
             if bus is not None and publish == (worker_id, j) \
-                    and st["steps"] % (FPS // PUBLISH_HZ) == 0:
+                    and pub_cnt[j] % (FPS // PUBLISH_HZ) == 0:
                 bus.publish(env.data.qpos.copy(), env.data.qvel.copy(),
-                            time.monotonic(), st["reward"], STAGE,
-                            SRC_TRAIN, ep_ids[j])
-            if fallen or t >= EPISODE_MAX_S:
-                ep_q.put({"worker": worker_id, "env": j, "ep": ep_ids[j],
-                          "reward": round(st["reward"], 3),
-                          "length": round(t, 3),
-                          "balance_s": round(st["balance"] if st["balance"]
-                                             is not None else t, 3),
-                          "falls": st["falls"],
-                          "success": (not fallen) and t >= SUCCESS_BALANCE_S,
-                          "stage": STAGE})
-                states[j] = None
+                            time.monotonic(), r, stage, SRC_TRAIN, ep_ids[j])
+            if done:
+                succ = episode_success(stage, eps[j], t)
+                if os.environ.get("EVA_WDBG"):
+                    print(f" w{worker_id} env{j} EP done steps={steps_cnt[j]}",
+                          flush=True)
+                rec = {"worker": worker_id, "env": j, "ep": ep_ids[j],
+                       "reward": round(ep_rew[j], 3),
+                       "length": round(t, 3),
+                       "balance_s": round(eps[j].upright_time, 3),
+                       "falls": falls[j],
+                       "success": succ, "stage": stage}
+                ep_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                ep_f.flush()
+                eps[j] = initial_pose(stage, env)
+                ep_t0[j] = env.data.time
+                was_fallen[j] = env.is_fallen()
+                falls[j] = 0
+                ep_rew[j] = 0.0
+                need_goal[j] = True
                 ep_ids[j] += 1
+            if len(buf[j]) >= ROLL_T and rollout_q is not None \
+                    and policy_mode == "ppo":
+                arr = np.array(buf[j], dtype=np.float32)
+                if os.environ.get("EVA_WDBG"):
+                    import hashlib
+                    print(f" w{worker_id} env{j} CHUNK {steps_cnt[j]} "
+                          f"{hashlib.md5(arr.tobytes()).hexdigest()[:10]}",
+                          flush=True)
+                rollout_q.put((worker_id, j, arr))
+                buf[j] = []
+            # Детерминированный гейт весов: ровно раз в gate_steps шагов
+            # (один PPO-update на поток) воркер ждёт веса версии >= m и
+            # применяет их СЕЙЧАС, а не при ближайшем поступлении из
+            # очереди: иначе момент применения зависел бы от таймингов
+            # мониторинга (инвариант T1).
+            steps_cnt[j] += 1
+            if os.environ.get("EVA_WDBG") and steps_cnt[j] % 64 == 0:
+                print(f"  w{worker_id} env{j} steps={steps_cnt[j]} "
+                      f"waiting={waiting[j]} tgtsum={round(float(np.sum(tgt)), 4)}",
+                      flush=True)
+            if policy_mode == "ppo" and steps_cnt[j] % gate_steps == 0:
+                m = steps_cnt[j] // gate_steps
+                hit = None
+                for idx, ver in enumerate(pending_weights):
+                    if ver == m:
+                        hit = idx
+                        break
+                if hit is not None:
+                    ver = pending_weights[hit]
+                    path = os.path.join(run_dir, "weights", f"w_{ver}.npz")
+                    if os.path.exists(path):
+                        policy.load_state_dict(
+                            {k: torch.as_tensor(v)
+                             for k, v in np.load(path).items()})
+                else:
+                    # гейт не блокирует воркер целиком: среда ждёт веса,
+                    # соседи продолжают шагать; снятие — выше по коду
+                    waiting[j] = m
+                    if os.environ.get("EVA_WDBG"):
+                        print(f" w{worker_id} env{j} GATE wait m={m}",
+                              flush=True)
 
 
-def save_ckpt(run_dir, update, episodes, seed):
-    import torch
+def save_ckpt(run_dir, update, episodes, seed, policy=None, stage=0):
     ck_dir = os.path.join(run_dir, "ckpts")
     os.makedirs(ck_dir, exist_ok=True)
     path = os.path.join(ck_dir, f"ckpt_{update}.pt")
     tmp = path + ".tmp"
-    torch.save({"update": update,
-                "episodes": len(episodes),
-                "seed": seed,
-                "last_episode": episodes[-1] if episodes else None,
-                "stage": STAGE,
-                "stage_names": STAGE_NAMES}, tmp)
+    payload = {"update": update, "episodes": len(episodes), "seed": seed,
+               "last_episode": episodes[-1] if episodes else None,
+               "stage": stage, "stage_names": STAGE_NAMES}
+    if policy is not None:
+        payload["policy"] = {k: v.detach().cpu()
+                             for k, v in policy.state_dict().items()}
+    torch.save(payload, tmp)
     os.replace(tmp, path)
+    files = sorted((f for f in os.listdir(ck_dir)
+                    if f.startswith("ckpt_") and f.endswith(".pt")),
+                   key=lambda f: int(f.split("_")[1].split(".")[0]))
+    for f in files[:-KEEP_LAST]:
+        try:
+            os.remove(os.path.join(ck_dir, f))
+        except OSError:
+            pass
     return path
 
 
 def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
-                 max_updates, cmd_q, ep_q, log=print):
+                 max_updates, cmd, ep_q, rollout_q=None,
+                 policy_mode="ppo", log=print):
     os.makedirs(run_dir, exist_ok=True)
+    if os.environ.get("EVA_WDBG"):
+        import faulthandler
+        faulthandler.dump_traceback_later(6, repeat=True)
     fm = open(os.path.join(run_dir, "metrics.jsonl"), "a", encoding="utf-8")
 
     def log_rec(rec):
@@ -160,47 +323,137 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
 
     log_rec({"type": "run_start", "ts": time.time(), "run_dir": run_dir,
              "workers": n_workers, "envs": n_envs, "seed": seed0,
-             "bus": bus_name})
-    wcmds = [Queue() for _ in range(n_workers)]
+             "bus": bus_name, "policy": policy_mode})
+    rollout_q = rollout_q or Queue()
+    n_streams = n_workers * n_envs
+    chunks_per_upd = max(1, TARGET_ROWS // (n_streams * ROLL_T))
+    wcmds = [CtrlChannel.create() for _ in range(n_workers)]
     workers = [Process(target=_run_worker,
-                       args=(i, n_envs, seed0, wcmds[i], ep_q, bus_name),
+                       args=(i, n_envs, seed0, wcmds[i], ep_q, bus_name,
+                             run_dir, rollout_q, policy_mode,
+                             chunks_per_upd * ROLL_T),
                        daemon=True) for i in range(n_workers)]
     for w in workers:
         w.start()
     if bus_name:
-        for q in wcmds:
-            q.put(("publish", 0))
+        for ch in wcmds:
+            ch.put("publish", 0)
+    # Trainer'ный policy должен быть одинаков между прогонами:
+    # глобальный torch RNG нового процесса не сеялся, и инициализация
+    # trunk'а differed'ась между процессами (инвариант T1 ломался на v1).
+    torch.manual_seed(seed0 * 7919 + 17)
+    policy = ActorCritic()
+    torch.set_num_threads(1)
+    opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    curriculum = Curriculum()
     episodes: list = []
     update = 0
     paused = False
     t_start = time.monotonic()
+    last_auto = time.monotonic()
+    streams = {(i, j): [] for i in range(n_workers) for j in range(n_envs)}
+    streams_ep = {(i, j): [] for i in range(n_workers) for j in range(n_envs)}
+    ep_paths = [os.path.join(run_dir, f"ep_{i}.jsonl")
+                for i in range(n_workers)]
+    ep_offs = [0] * n_workers
+
+    def broadcast_weights():
+        # Веса НЕ кладём в mp.Queue целиком: state_dict ~350 КБ не влезает
+        # в pipe, feeder-тред держит lock'и очереди, writing в полный
+        # pipe, а get_nowait воркера ждёт этот lock — классический
+        # deadlock. Клаём npz-файл, в очереди только путь и версия.
+        wdir = os.path.join(run_dir, "weights")
+        os.makedirs(wdir, exist_ok=True)
+        path = os.path.join(wdir, f"w_{update}.npz")
+        np.savez(path, **{k: v.detach().cpu().numpy()
+                          for k, v in policy.state_dict().items()})
+        for ch in wcmds:
+            ch.put("weights", update)
+        if os.environ.get("EVA_WDBG"):
+            print(f"trainer: broadcast v{update}", flush=True)
+        for f in sorted(os.listdir(wdir))[:-4]:
+            try:
+                os.remove(os.path.join(wdir, f))
+            except OSError:
+                pass
 
     def drain():
         nonlocal paused
         while True:
-            try:
-                cmd = cmd_q.get_nowait()
-            except Exception:
+            c = cmd.poll()
+            if c is None:
                 return
-            kind = cmd[0]
+            kind, ver = c
             if kind == "pause":
                 paused = True
-                for q in wcmds:
-                    q.put(("pause",))
+                for ch in wcmds:
+                    ch.put("pause")
                 log_rec({"type": "event", "ts": time.time(),
                          "msg": "pause (dashboard)"})
             elif kind == "resume":
                 paused = False
-                for q in wcmds:
-                    q.put(("resume",))
+                for ch in wcmds:
+                    ch.put("resume")
                 log_rec({"type": "event", "ts": time.time(),
                          "msg": "resume (dashboard)"})
             elif kind == "saveckpt":
-                save_ckpt(run_dir, update, episodes, seed0)
+                save_ckpt(run_dir, update, episodes, seed0,
+                          policy=policy if policy_mode == "ppo" else None,
+                          stage=curriculum.stage)
                 log_rec({"type": "event", "ts": time.time(),
                          "msg": f"saveckpt {update} (dashboard)"})
             elif kind == "stop":
                 raise StopIteration
+
+    def drain_episodes():
+        """Съесть эпизоды из ep_q в каноническом порядке и записать.
+
+        Порядок потребления канонический (round-robin по (worker, env)),
+        а не порядок поступления в ep_q: иначе джиттер таймингов менял
+        очередь curriculum'а и, следовательно, моменты переходов
+        стадий (инвариант T1). Вызывается и на итерации главного
+        цикла, и внутри ожидания rollouts, чтобы метрики не
+        запаздывали за PPO-апдейтом.
+        """
+        got = 0
+        new_recs = []
+        for i, path in enumerate(ep_paths):
+            if not os.path.exists(path):
+                continue
+            with open(path, encoding="utf-8") as f:
+                f.seek(ep_offs[i])
+                while True:
+                    pos = f.tell()
+                    line = f.readline()
+                    if not line:
+                        break
+                    if not line.endswith("\n"):
+                        f.seek(pos)   # недоросшая строка: подождём
+                        break
+                    try:
+                        new_recs.append(json.loads(line))
+                    except Exception:
+                        pass
+                ep_offs[i] = f.tell()
+        for rec in new_recs:
+            streams_ep[(rec["worker"], rec["env"])].append(rec)
+        while any(streams_ep.values()):
+            for key in sorted(streams_ep):
+                if not streams_ep[key]:
+                    continue
+                rec = streams_ep[key].pop(0)
+                got += 1
+                episodes.append(rec)
+                log_rec({"type": "episode", **rec, "ts": time.time()})
+                new_stage = curriculum.record(rec["success"])
+                if new_stage != rec["stage"]:
+                    for ch in wcmds:
+                        ch.put("stage", new_stage)
+                    log_rec({"type": "event", "ts": time.time(),
+                             "msg": f"stage -> {STAGE_NAMES[new_stage]}"})
+            if not any(streams_ep.values()):
+                break
+        return got
 
     try:
         while update < max_updates:
@@ -208,41 +461,107 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
             if paused:
                 time.sleep(0.05)
                 continue
-            t_ep0 = time.monotonic()
-            got = 0
-            while got < BATCH_EPISODES and time.monotonic() - t_ep0 < 10.0:
-                drain()
+            got = drain_episodes()
+            if policy_mode == "stub":
+                if got:
+                    update += 1
+                    recent = episodes[-20:]
+                    log_rec({"type": "update", "ts": time.time(),
+                             "update": update,
+                             "reward_mean20": round(float(np.mean(
+                                 [r["reward"] for r in recent])), 3),
+                             "success_rate20": round(float(np.mean(
+                                 [r["success"] for r in recent])), 3),
+                             "balance_mean20": round(float(np.mean(
+                                 [r["balance_s"] for r in recent])), 3),
+                             "falls_sum20": int(sum(r["falls"]
+                                                    for r in recent)),
+                             "updates_per_s": round(
+                                 update / max(time.monotonic() - t_start,
+                                               1e-9), 3)})
+                continue
+            # --- rollouts -> PPO update ---
+            # Порядок поступления чанков НЕ влияет на буфер апдейта:
+            # каждый поток (worker, env) копится в свою очередь, и
+            # апдейт собирается только когда каждый поток дал
+            # chunks_per_upd чанков; забор — в фиксированном порядке
+            # ключей. Иначе джиттер таймингов мониторинга менял
+            # порядок склейки и, следовательно, веса (инвариант T1).
+            t0 = time.monotonic()
+            while True:
                 try:
-                    rec = ep_q.get(timeout=0.2)
+                    wid, j, arr = rollout_q.get(timeout=0.5)
                 except Exception:
+                    drain()          # mailbox проверяется и во время
+                    drain_episodes()  # набора rollouts: пауза <= 0.5 с
+                    if paused:
+                        break
+                    if time.monotonic() - t0 > 120:
+                        break
+                    continue
+                streams[(wid, j)].append(arr)
+                drain_episodes()   # ep_q дренируется на каждом чанке:
+                                   # pipe эпизодов иначе забивается и
+                                   # воркер встаёт на ep_q.put
+                if all(len(s) >= chunks_per_upd for s in streams.values()):
                     break
-                episodes.append(rec)
-                log_rec({"type": "episode", **rec, "ts": time.time()})
-                got += 1
-            if got:
+            log_rec({"type": "event", "ts": time.time(),
+                     "msg": "wait_end " + str(
+                         {k: len(v) for k, v in streams.items()})})
+            if all(len(s) >= chunks_per_upd for s in streams.values()):
+                chunks = []
+                for key in sorted(streams):
+                    for _ in range(chunks_per_upd):
+                        chunks.append(streams[key].pop(0))
+                big = np.concatenate(chunks, axis=0)
+                buf = {"obs": torch.as_tensor(big[:, :140]).unsqueeze(1),
+                       "acts": torch.as_tensor(big[:, 140:205]).unsqueeze(1),
+                       "logp": torch.as_tensor(big[:, 205]).unsqueeze(1),
+                       "value": torch.as_tensor(big[:, 206]).unsqueeze(1),
+                       "rew": torch.as_tensor(big[:, 207]).unsqueeze(1),
+                       "done": torch.as_tensor(big[:, 208]).unsqueeze(1)}
+                stats = ppo_update(buf, policy, opt)
                 update += 1
+                broadcast_weights()
                 recent = episodes[-20:]
                 log_rec({"type": "update", "ts": time.time(),
                          "update": update,
                          "reward_mean20": round(float(np.mean(
-                             [r["reward"] for r in recent])), 3),
+                             [r["reward"] for r in recent])) if recent
+                             else 0.0, 3),
                          "success_rate20": round(float(np.mean(
-                             [r["success"] for r in recent])), 3),
+                             [r["success"] for r in recent])) if recent
+                             else 0.0, 3),
                          "balance_mean20": round(float(np.mean(
-                             [r["balance_s"] for r in recent])), 3),
-                         "falls_sum20": int(sum(r["falls"] for r in recent)),
+                             [r["balance_s"] for r in recent])) if recent
+                             else 0.0, 3),
+                         "falls_sum20": int(sum(r["falls"] for r in recent))
+                         if recent else 0,
+                         "stage": curriculum.stage,
+                         "ppo_vf": round(stats.get("vf", 0.0), 4),
                          "updates_per_s": round(
-                             update / max(time.monotonic() - t_start, 1e-9), 3)})
+                             update / max(time.monotonic() - t_start,
+                                          1e-9), 3)})
+                now = time.monotonic()
+                if (update % AUTO_SAVE_UPDATES == 0
+                        or now - last_auto > AUTO_SAVE_S):
+                    save_ckpt(run_dir, update, episodes, seed0,
+                              policy=policy, stage=curriculum.stage)
+                    last_auto = now
+                    log_rec({"type": "event", "ts": time.time(),
+                             "msg": f"autosave {update}"})
     except StopIteration:
         pass
-    save_ckpt(run_dir, update, episodes, seed0)
+    save_ckpt(run_dir, update, episodes, seed0,
+              policy=policy if policy_mode == "ppo" else None,
+              stage=curriculum.stage)
     log_rec({"type": "run_end", "ts": time.time(), "update": update,
-             "episodes": len(episodes)})
+             "episodes": len(episodes), "stage": curriculum.stage})
     fm.close()
-    for q in wcmds:
-        q.put(("stop",))
+    for ch in wcmds:
+        ch.put("stop")
     for w in workers:
-        w.join(timeout=15)
+        w.join(timeout=20)
     log(f"trainer done: update={update} episodes={len(episodes)}")
 
 
@@ -253,10 +572,12 @@ def main() -> int:
     ap.add_argument("--envs", type=int, default=4)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--bus", default=None)
+    ap.add_argument("--policy", default="ppo", choices=("ppo", "stub"))
     ap.add_argument("--max-updates", type=int, default=10 ** 9)
     a = ap.parse_args()
     _run_trainer(a.run_dir, a.workers, a.envs, a.seed, a.bus,
-                 a.max_updates, Queue(), Queue())
+                 a.max_updates, CtrlChannel.create(), Queue(),
+                 policy_mode=a.policy)
     return 0
 
 

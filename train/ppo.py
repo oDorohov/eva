@@ -1,0 +1,123 @@
+"""EVA — этап 3.2: PPO-политика и clip-update (torch, GPU).
+
+Контракты:
+- наблюдение = env.observation() (140,): база (pos, quat, linvel) +
+  углы и скорости 65 суставов;
+- действие = 65 целевых углов (рад) в нормированном пространстве
+  [-1, 1] гауссовой политики; при применении клиппуются по
+  joint_lo/joint_hi (env.set_targets клиппует сам);
+- value head для GAE; log_std — общий параметр, инициализация 0.3 рад.
+
+Реализация минимальная и читаемая (PPO-clip + GAE-lambda), чтобы её
+можно было было ревьюить и расширять; сложность добавляется только
+при застревании стадии.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+OBS_DIM = 140
+ACT_DIM = 65
+
+
+@dataclass
+class PPOCfg:
+    gamma: float = 0.99
+    lam: float = 0.95
+    clip: float = 0.2
+    epochs: int = 4
+    ent_coef: float = 1e-3
+    vf_coef: float = 0.5
+    clip_grad: float = 0.5
+    init_log_std: float = np.log(0.3)
+
+
+class ActorCritic(nn.Module):
+    def __init__(self, obs_dim: int = OBS_DIM, act_dim: int = ACT_DIM,
+                 hidden: int = 256):
+        super().__init__()
+        self.trunk = nn.Sequential(
+            nn.Linear(obs_dim, hidden), nn.Tanh(),
+            nn.Linear(hidden, hidden), nn.Tanh())
+        self.mu = nn.Linear(hidden, act_dim)
+        self.value = nn.Linear(hidden, 1)
+        self.log_std = nn.Parameter(torch.full((1,), float(
+            np.log(0.3))))
+
+    def forward(self, obs: torch.Tensor):
+        h = self.trunk(obs)
+        return self.mu(h), self.value(h).squeeze(-1)
+
+    def dist(self, obs: torch.Tensor):
+        mu, val = self.forward(obs)
+        std = self.log_std.exp().expand(mu.shape)
+        d = torch.distributions.Normal(mu, std)
+        return d, val
+
+    def act(self, obs: np.ndarray, deterministic: bool = False):
+        """Один шаг: obs (140,) -> (action (65,), logprob, value)."""
+        with torch.no_grad():
+            t = torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0)
+            d, val = self.dist(t)
+            if deterministic:
+                a = d.mean
+                lp = d.log_prob(a).sum(-1)
+            else:
+                a = d.sample()
+                lp = d.log_prob(a).sum(-1)
+        return a[0].numpy(), float(lp[0]), float(val[0])
+
+
+def gae(rewards, values, dones, gamma, lam):
+    """values/rewards/dones: (T, B) float tensors; returns (T, B) adv."""
+    T = rewards.shape[0]
+    adv = torch.zeros_like(rewards)
+    last = 0.0
+    for t in reversed(range(T)):
+        next_nonterminal = 1.0 - dones[t]
+        next_value = values[t + 1] if t + 1 < T else 0.0
+        delta = rewards[t] + gamma * next_value * next_nonterminal - values[t]
+        last = delta + gamma * lam * next_nonterminal * last
+        adv[t] = last
+    return adv
+
+
+def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
+               cfg: PPOCfg = PPOCfg()):
+    """Один PPO-апдейт по буферу; возвращает статистику лоссов."""
+    obs = buf["obs"]
+    acts = buf["acts"]
+    old_lp = buf["logp"]
+    old_val = buf["value"]
+    adv = gae(buf["rew"], old_val, buf["done"], cfg.gamma, cfg.lam)
+    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+    ret = adv + old_val
+    stats = {}
+    for _ in range(cfg.epochs):
+        d, val = policy.dist(obs)
+        lp = d.log_prob(acts).sum(-1)
+        ratio = (lp - old_lp).exp()
+        surr1 = ratio * adv
+        surr2 = ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv
+        l_clip = -torch.min(surr1, surr2).mean()
+        l_vf = ((val - ret) ** 2).mean()
+        l_ent = -d.entropy().sum(-1).mean()
+        loss = l_clip + cfg.vf_coef * l_vf + cfg.ent_coef * l_ent
+        opt.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(policy.parameters(), cfg.clip_grad)
+        opt.step()
+        stats = {"clip": float(l_clip.detach()), "vf": float(l_vf.detach()),
+                 "ent": float(l_ent.detach())}
+    return stats
+
+
+def action_to_targets(action: np.ndarray, lo: np.ndarray,
+                      hi: np.ndarray) -> np.ndarray:
+    """Нормированное действие [-1,1] -> целевые углы (рад)."""
+    a = np.clip(action, -1.0, 1.0)
+    return lo + (a + 1.0) / 2.0 * (hi - lo)

@@ -120,7 +120,7 @@ poll();setInterval(poll,1000);
 
 class Handler(BaseHTTPRequestHandler):
     run_dir = ""
-    cmd_q = None
+    cmd = None
     demo_q = None
 
     def log_message(self, *a):
@@ -150,8 +150,8 @@ class Handler(BaseHTTPRequestHandler):
         if c == "demo" and self.demo_q is not None:
             self.demo_q.put("demo")
             self.send_response(200)
-        elif c in ("pause", "resume", "stop", "saveckpt") and self.cmd_q:
-            self.cmd_q.put((c,))
+        elif c in ("pause", "resume", "stop", "saveckpt") and self.cmd:
+            self.cmd.put(c)
             self.send_response(200)
         else:
             self.send_response(400)
@@ -159,9 +159,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def serve(run_dir, cmd_q, port=8766, demo_q=None):
+def serve(run_dir, cmd, port=8766, demo_q=None):
     Handler.run_dir = run_dir
-    Handler.cmd_q = cmd_q
+    Handler.cmd = cmd
     Handler.demo_q = demo_q
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     t = threading.Thread(target=srv.serve_forever, daemon=True)

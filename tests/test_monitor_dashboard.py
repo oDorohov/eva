@@ -9,6 +9,7 @@ import urllib.request
 from multiprocessing import Queue
 
 sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
+from monitor.ctrl import CtrlChannel  # noqa: E402
 from monitor.dashboard import aggregate, serve  # noqa: E402
 
 OK, BAD = [], []
@@ -45,7 +46,7 @@ def main():
           str({k: len(v) if isinstance(v, list) else v
                for k, v in agg.items() if k != "run"}))
     print("2. HTTP-сервер")
-    q = Queue()
+    q = CtrlChannel.create()
     srv = serve(tmp, q, 8799)
     time.sleep(0.3)
     with urllib.request.urlopen("http://127.0.0.1:8799/api/metrics",
@@ -62,8 +63,8 @@ def main():
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=5) as r:
         code = r.status
-    cmd = q.get(timeout=5)
-    check("POST /cmd кладёт команду в mailbox", code == 200 and cmd == ("pause",),
+    cmd = q.poll()
+    check("POST /cmd кладёт команду в mailbox", code == 200 and cmd == ("pause", 0),
           str(cmd))
     srv.shutdown()
     print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
