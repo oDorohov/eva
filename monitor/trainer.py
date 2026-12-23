@@ -89,6 +89,19 @@ class StubPolicy:
         return goal
 
 
+def _load_weights_npz(path):
+    """Чтение весов с ретраем: на Windows np.load может получить
+    sharing violation, пока тренер пишет файл; до ~3 с ждём, иначе
+    None (гейт не снимется — снимет следующий broadcast)."""
+    for _ in range(60):
+        try:
+            with np.load(path) as z:
+                return {k: z[k] for k in z.files}
+        except (PermissionError, OSError):
+            time.sleep(0.05)
+    return None
+
+
 def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 rollout_q=None, policy_mode="ppo", gate_steps=4096):
     from monitor.bus import FrameBus, SRC_TRAIN
@@ -179,10 +192,10 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 if hit is not None:
                     ver = pending_weights[hit]
                     path = os.path.join(run_dir, "weights", f"w_{ver}.npz")
-                    if os.path.exists(path):
+                    data = _load_weights_npz(path)
+                    if data is not None:
                         policy.load_state_dict(
-                            {k: torch.as_tensor(v)
-                             for k, v in np.load(path).items()})
+                            {k: torch.as_tensor(v) for k, v in data.items()})
                         waiting[j] = 0
                         applied_any = True
                         max_applied = max(max_applied, ver)
@@ -289,10 +302,10 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 if hit is not None:
                     ver = pending_weights[hit]
                     path = os.path.join(run_dir, "weights", f"w_{ver}.npz")
-                    if os.path.exists(path):
+                    data = _load_weights_npz(path)
+                    if data is not None:
                         policy.load_state_dict(
-                            {k: torch.as_tensor(v)
-                             for k, v in np.load(path).items()})
+                            {k: torch.as_tensor(v) for k, v in data.items()})
                 elif target > 0:
                     # гейт не блокирует воркер целиком: среда ждёт веса,
                     # соседи продолжают шагать; снятие — выше по коду
@@ -383,13 +396,27 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
         wdir = os.path.join(run_dir, "weights")
         os.makedirs(wdir, exist_ok=True)
         path = os.path.join(wdir, f"w_{update}.npz")
-        np.savez(path, **{k: v.detach().cpu().numpy()
-                          for k, v in policy.state_dict().items()})
+        # np.savez сам дописывает .npz к имени без него — tmp берём
+        # уже с .npz, иначе replace получит другой файл
+        tmp = os.path.join(wdir, f"w_{update}.tmp.npz")
+        np.savez(tmp, **{k: v.detach().cpu().numpy()
+                         for k, v in policy.state_dict().items()})
+        # атомарная подмена: читатель на Windows может держать файл
+        # открытым в момент savez — тогда replace повторяем
+        for _ in range(20):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                time.sleep(0.05)
         for ch in wcmds:
             ch.put("weights", update)
         if os.environ.get("EVA_WDBG"):
             print(f"trainer: broadcast v{update}", flush=True)
-        for f in sorted(os.listdir(wdir))[:-4]:
+        files = sorted(f for f in os.listdir(wdir)
+                       if f.startswith("w_") and f.endswith(".npz")
+                       and not f.endswith(".tmp.npz"))
+        for f in files[:-4]:
             try:
                 os.remove(os.path.join(wdir, f))
             except OSError:
