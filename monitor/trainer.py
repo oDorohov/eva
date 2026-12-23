@@ -97,7 +97,11 @@ def _load_weights_npz(path):
         try:
             with np.load(path) as z:
                 return {k: z[k] for k in z.files}
-        except (PermissionError, OSError):
+        except (PermissionError, OSError) as e:
+            if os.environ.get("EVA_WDBG") and _ == 0:
+                print(f"  load retry {type(e).__name__} errno="
+                      f"{getattr(e, 'errno', None)} path={path}",
+                      flush=True)
             time.sleep(0.05)
     return None
 
@@ -136,7 +140,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     # trainer читает его инкрементально с офсетом.
     ep_path = os.path.join(run_dir, f"ep_{worker_id}.jsonl")
     ep_f = open(ep_path, "a", encoding="utf-8")
+    _it_prev = time.monotonic()
     while True:
+        _now = time.monotonic()
+        if os.environ.get("EVA_WDBG") and _now - _it_prev > 0.5:
+            print(f" w{worker_id} ITER gap {_now - _it_prev:.2f}s", flush=True)
+        _it_prev = _now
         # Управление через shared-memory CtrlChannel: mp.Queue на
         # Windows блокируется на пустых get_nowait/qsize и отстаёт
         # семафором от pipe (см. monitor/ctrl.py).
@@ -167,7 +176,10 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     ep_rew[j] = 0.0
                     need_goal[j] = True
             elif cmd == "weights":
-                pending_weights.append(ver)
+                if ver not in pending_weights:
+                    pending_weights.append(ver)
+                if os.environ.get("EVA_WDBG"):
+                    print(f" w{worker_id} pending+ v{ver}", flush=True)
             elif cmd == "gate_release":
                 # trainer-side watchdog: кольцевой гейт (среда ждёт
                 # веса версии m, а апдейт m ждёт её чанк) — снимаем
@@ -202,6 +214,15 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         if os.environ.get("EVA_WDBG"):
                             print(f" w{worker_id} apply v{ver} env{j}",
                                   flush=True)
+                    elif os.environ.get("EVA_WDBG"):
+                        print(f" w{worker_id} env{j} load fail v{ver} "
+                              f"exists={os.path.exists(path)}", flush=True)
+                elif os.environ.get("EVA_WDBG") and waiting[j]:
+                    import struct as _st
+                    _seq = _st.unpack_from("=q", ctrl._shm.buf, 0)[0]
+                    print(f" w{worker_id} env{j} release miss "
+                          f"wait={waiting[j]} pending={pending_weights} "
+                          f"seq={_seq} last={ctrl._last}", flush=True)
         if applied_any:
             # чистим только то, что применено всем и никто не ждёт:
             # отставшая среда может требовать старую версию, а по
@@ -214,9 +235,11 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
         if paused:
             time.sleep(0.05)
             continue
+        _acc = [0.0, 0.0, 0.0]
         for j, env in enumerate(envs):
             if waiting[j]:
                 continue
+            _t0 = time.perf_counter()
             o = env.observation()
             if policy_mode == "ppo":
                 with torch.no_grad():
@@ -227,8 +250,14 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     tgt = stubs[j].new_episode_goal(env)
                     need_goal[j] = False
                 a, lp, v = np.zeros(65), 0.0, 0.0
+            _t1 = time.perf_counter()
             env.set_targets(tgt)
+            _t2 = time.perf_counter()
             env.step(1)
+            _t3 = time.perf_counter()
+            _acc[0] += _t1 - _t0
+            _acc[1] += _t3 - _t2
+            _acc[2] += time.perf_counter() - _t3
             r = step_reward(stage, env, eps[j])
             ep_rew[j] += r
             fallen = env.is_fallen()
@@ -272,6 +301,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 if os.environ.get("EVA_WDBG"):
                     import hashlib
                     print(f" w{worker_id} env{j} CHUNK {steps_cnt[j]} "
+                          f"t={time.monotonic():.2f} "
                           f"{hashlib.md5(arr.tobytes()).hexdigest()[:10]}",
                           flush=True)
                 rollout_q.put((worker_id, j, arr))
@@ -283,36 +313,35 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             # мониторинга (инвариант T1).
             steps_cnt[j] += 1
             if os.environ.get("EVA_WDBG") and steps_cnt[j] % 64 == 0:
-                print(f"  w{worker_id} env{j} steps={steps_cnt[j]} "
-                      f"waiting={waiting[j]} tgtsum={round(float(np.sum(tgt)), 4)}",
+                print(f"  w{worker_id} env{j} t={time.monotonic():.2f} "
+                      f"steps={steps_cnt[j]} "
+                      f"waiting={waiting[j]} "
+                      f"tgtsum={round(float(np.sum(tgt)), 4)} "
+                      f"acc=[{round(_acc[0], 2)},{round(_acc[1], 2)},"
+                      f"{round(_acc[2], 2)}]",
                       flush=True)
+                _acc = [0.0, 0.0, 0.0]
             if policy_mode == "ppo" and steps_cnt[j] % gate_steps == 0:
-                m = steps_cnt[j] // gate_steps
-                # применяем версию m-1, НЕ m: v_m рождается апдейтом m,
-                # который ждёт чанк m от этой же среды — если гейт требует
-                # v_m до того, как чанк ушёл тренера, кольцо замыкается
-                # (среда стоит на гейте, чанк не растёт). v_{m-1} отравлена
-                # задолго до границы шага, поэтому ожидание исчезает.
-                target = m - 1
-                hit = None
-                for idx, ver in enumerate(pending_weights):
-                    if ver == target:
-                        hit = idx
-                        break
-                if hit is not None:
-                    ver = pending_weights[hit]
+                # на границе шага применяем ПОСЛЕДНЮЮ версию из pending:
+                # рассылки привязаны к номеру апдейта, и на границе шага
+                # это детерминированно v_{m-1} (v_m рождается апдейтом m,
+                # который ждёт чанк m от этой же среды — он только-что
+                # отправлен). Пустой pending — пропускаем гейт и
+                # продолжаем со старыми весами: ждать нечего, кольцо не
+                # замыкается (старая схема с точным target m-1 ломалась
+                # на потере слотов и на гонках при attach).
+                if pending_weights:
+                    ver = max(pending_weights)
                     path = os.path.join(run_dir, "weights", f"w_{ver}.npz")
                     data = _load_weights_npz(path)
                     if data is not None:
                         policy.load_state_dict(
                             {k: torch.as_tensor(v) for k, v in data.items()})
-                elif target > 0:
-                    # гейт не блокирует воркер целиком: среда ждёт веса,
-                    # соседи продолжают шагать; снятие — выше по коду
-                    waiting[j] = target
-                    if os.environ.get("EVA_WDBG"):
-                        print(f" w{worker_id} env{j} GATE wait m={target}",
-                              flush=True)
+                        pending_weights = [v for v in pending_weights
+                                           if v > ver][-8:]
+                        if os.environ.get("EVA_WDBG"):
+                            print(f" w{worker_id} env{j} apply v{ver}",
+                                  flush=True)
 
 
 def save_ckpt(run_dir, update, episodes, seed, policy=None, stage=0):
@@ -407,15 +436,28 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
             try:
                 os.replace(tmp, path)
                 break
-            except PermissionError:
+            except PermissionError as e:
+                if os.environ.get("EVA_WDBG") and _ == 0:
+                    print(f"trainer: replace fail {type(e).__name__} "
+                          f"src={os.path.exists(tmp)} dst={os.path.exists(path)}",
+                          flush=True)
                 time.sleep(0.05)
+        # ретранслируем последние версии: если слот кольца/attach
+        # потерял команду, воркер не остался бы ждать версию, которая
+        # уже никогда не повторится
         for ch in wcmds:
-            ch.put("weights", update)
+            for v in range(max(1, update - 3), update + 1):
+                ch.put("weights", v)
         if os.environ.get("EVA_WDBG"):
             print(f"trainer: broadcast v{update}", flush=True)
-        files = sorted(f for f in os.listdir(wdir)
-                       if f.startswith("w_") and f.endswith(".npz")
-                       and not f.endswith(".tmp.npz"))
+        # сортировка ЛЕКСИКОГРАФИЧЕСКАЯ ломала pruning: "w_10" < "w_2",
+        # и свежие w_10..w_13 выкидывались как "самые старые" сразу после
+        # создания — воркер ждал файл, которого уже нет (3 с ретраев на
+        # среду = цикл 12.5 с). Сортируем по числовому хвосту.
+        files = [f for f in os.listdir(wdir)
+                 if f.startswith("w_") and f.endswith(".npz")
+                 and not f.endswith(".tmp.npz")]
+        files.sort(key=lambda f: int(f[2:-4]))
         for f in files[:-4]:
             try:
                 os.remove(os.path.join(wdir, f))
@@ -533,6 +575,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
             # ключей. Иначе джиттер таймингов мониторинга менял
             # порядок склейки и, следовательно, веса (инвариант T1).
             t0 = time.monotonic()
+            t_last = t0
             while True:
                 try:
                     wid, j, arr = rollout_q.get(timeout=0.5)
@@ -541,7 +584,11 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     drain_episodes()  # набора rollouts: пауза <= 0.5 с
                     if paused:
                         break
-                    if time.monotonic() - t0 > 20:
+                    # guard меряем от ПОСЛЕДНЕГО чанка, а не от начала
+                    # цикла: пока хотя бы одна несветованная среда
+                    # кормит чанками, get не таймаутится — и gated-среда
+                    # голодала бы вечно
+                    if time.monotonic() - t_last > 20:
                         # streams stuck: кольцевой гейт — снимаем
                         # ожидания воркеров, апдейт соберётся на
                         # следующем проходе
@@ -549,6 +596,10 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                             ch.put("gate_release")
                         break
                     continue
+                t_last = time.monotonic()
+                if os.environ.get("EVA_WDBG"):
+                    print(f"trainer: chunk w{wid}e{j} "
+                          f"t={t_last:.2f}", flush=True)
                 streams[(wid, j)].append(arr)
                 drain_episodes()   # ep_q дренируется на каждом чанке:
                                    # pipe эпизодов иначе забивается и
@@ -558,6 +609,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
             log_rec({"type": "event", "ts": time.time(),
                      "msg": "wait_end " + str(
                          {k: len(v) for k, v in streams.items()})})
+            t1 = time.monotonic()
             if all(len(s) >= chunks_per_upd for s in streams.values()):
                 chunks = []
                 for key in sorted(streams):
@@ -571,8 +623,14 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                        "rew": torch.as_tensor(big[:, 207]).unsqueeze(1),
                        "done": torch.as_tensor(big[:, 208]).unsqueeze(1)}
                 stats = ppo_update(buf, policy, opt)
+                t2 = time.monotonic()
                 update += 1
                 broadcast_weights()
+                t3 = time.monotonic()
+                if os.environ.get("EVA_WDBG"):
+                    print(f"trainer: t={t1:.2f} wait={t1 - t0:.2f} "
+                          f"upd={t2 - t1:.2f} bcast={t3 - t2:.2f}",
+                          flush=True)
                 recent = episodes[-20:]
                 log_rec({"type": "update", "ts": time.time(),
                          "update": update,
