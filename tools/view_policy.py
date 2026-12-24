@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import mujoco  # noqa: E402
 import mujoco.viewer  # noqa: E402
+import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from sim.env import EvaBodyEnv  # noqa: E402
@@ -85,6 +86,16 @@ def main() -> int:
                                                   env.joint_hi))
                 mujoco.mj_step(env.model, env.data)
                 guard += 1
+                if not (np.isfinite(env.data.qpos).all()
+                        and np.isfinite(env.data.qvel).all()):
+                    # Слайсер словил NaN (экстремальные углы суставов):
+                    # без guard'а MuJoCo роняет процесс — сбрасываем позу.
+                    print("NaN в симуляции — сброс в вертикальную позу",
+                          flush=True)
+                    env.reset(stand=True)
+                    env.step(10)
+                    t0 = time.monotonic()
+                    break
             viewer.sync()
             now = time.monotonic()
             if now - last_tel >= 2.0:
