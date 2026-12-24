@@ -216,7 +216,9 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "stable": bool(stable),
         "support_observable": support_observable,
         "support_contact_count": int(support["contact_count"]),
+        "support_surface_contact_count": int(support["surface_contact_count"]),
         "support_categories": list(support["categories"]),
+        "horizontal_support_categories": list(support["support_categories"]),
         "support_margin_m": (float(support["support_margin"])
                              if np.isfinite(support["support_margin"]) else -1.0),
         "dynamic_margin_m": (float(dynamic_margin)
