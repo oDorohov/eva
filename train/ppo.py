@@ -146,6 +146,14 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
     old_lp = old_lp.reshape(-1)
     adv = adv.reshape(-1)
     ret = ret.reshape(-1)
+    with torch.no_grad():
+        initial_dist, _ = policy.dist(obs)
+        initial_logratio = (
+            policy.squashed_log_prob(initial_dist, acts) - old_lp)
+        initial_ratio = initial_logratio.clamp(-20.0, 20.0).exp()
+        initial_approx_kl = (
+            (initial_ratio - 1.0) - initial_logratio).mean()
+        initial_ratio_mean = initial_ratio.mean()
     stats = {}
     for _ in range(cfg.epochs):
         d, val = policy.dist(obs)
@@ -171,6 +179,8 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
                 "clip": float(l_clip),
                 "vf": float(l_vf),
                 "ent": float(l_ent),
+                "initial_approx_kl": float(initial_approx_kl),
+                "initial_ratio_mean": float(initial_ratio_mean),
                 "approx_kl": float(approx_kl),
                 "clip_fraction": float(clip_fraction),
                 "policy_std": float(d.scale.mean()),
