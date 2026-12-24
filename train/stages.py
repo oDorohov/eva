@@ -120,9 +120,11 @@ def _posture_potential(env) -> float:
     ухудшение: возвратно-поступательное раскачивание не даёт бесплатный
     бесконечный бонус.
     """
-    tilt_q, height_q, contact_q, under_q = _quality_components(env)
-    return (0.40 * tilt_q + 0.25 * height_q
-            + 0.20 * contact_q + 0.15 * under_q)
+    tilt_q, height_q, _, _ = _quality_components(env)
+    # Не включаем контакт стоп в potential: краткий отрыв стопы может
+    # быть необходимым шагом для спасения равновесия и не должен
+    # получать отдельный recovery-штраф. Контакты остаются в base reward.
+    return 0.65 * tilt_q + 0.35 * height_q
 
 
 def _is_standing(env) -> bool:
