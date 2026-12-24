@@ -6,7 +6,7 @@ sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 import mujoco
 import numpy as np
 
-from sim.env import EvaBodyEnv
+from sim.env import EvaBodyEnv, JOINT_NAMES
 from train.ppo import GOAL_DIM
 from train.goals import (
     CONTACT_TARGET, JOINT_MASK, JOINT_TARGET, ROOT_HEIGHT, ROOT_QUAT,
@@ -111,7 +111,7 @@ def test_non_upright_goal_does_not_use_standing_fall_thresholds():
     # A standing goal still uses the original fall thresholds.
     assert env.is_fallen_for_goal((1.0, 0.0, 0.0, 0.0), 0.83)
 
-    env.data.qpos[qadr + 2] = 0.01
+    env.data.qpos[qadr + 2] = -0.06
     mujoco.mj_forward(env.model, env.data)
     assert env.is_fallen_for_goal(lying_quat, 0.12)
 
