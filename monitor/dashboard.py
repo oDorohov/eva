@@ -54,6 +54,44 @@ def aggregate(run_dir: str, max_episodes: int = MAX_EPISODES_SHOWN) -> dict:
             "total_episodes": len(all_episodes)}
 
 
+def _learning_progress(episodes, window: int = 40):
+    """Composite trend from independent task and stability metrics."""
+    weights = {"balance": 0.25, "pose": 0.25, "hold": 0.15,
+               "success": 0.20, "falls": 0.15}
+    series = []
+    for end in range(1, len(episodes) + 1):
+        rows = episodes[max(0, end - 20):end]
+        def avg(key):
+            vals = [float(e[key]) for e in rows
+                    if isinstance(e.get(key), (int, float))]
+            return sum(vals) / len(vals) if vals else None
+        pose_error = avg("pose_error_mean")
+        fall_rate = sum(1 for e in rows if (e.get("falls", 0) or 0) > 0) / len(rows)
+        parts = {
+            "balance": avg("balance_fraction"),
+            "pose": 1.0 - min(1.0, max(0.0, pose_error / 2.0)) if pose_error is not None else None,
+            "hold": min(1.0, max(0.0, avg("goal_hold_s") / 2.0)) if avg("goal_hold_s") is not None else None,
+            "success": avg("success"),
+            "falls": 1.0 - fall_rate,
+        }
+        active = [(weights[k], v) for k, v in parts.items() if v is not None]
+        score = 100.0 * sum(w * v for w, v in active) / sum(w for w, _ in active) if active else None
+        series.append({"score": round(score, 2) if score is not None else None,
+                       "components": {k: round(v, 3) for k, v in parts.items() if v is not None}})
+    valid = [x["score"] for x in series if x["score"] is not None]
+    status, delta = "collecting_data", None
+    if len(valid) >= window * 2:
+        delta = sum(valid[-window:]) / window - sum(valid[-2*window:-window]) / window
+        status = "improving" if delta >= 1.5 else "declining" if delta <= -1.5 else "plateau"
+    elif len(valid) >= window:
+        status = "insufficient_history"
+    return {"score": valid[-1] if valid else None, "status": status,
+            "delta_points": round(delta, 2) if delta is not None else None,
+            "window_episodes": window, "series": series[-200:],
+            "components": series[-1]["components"] if series else {},
+            "weights": weights}
+
+
 def build_snapshot(run_dir: str) -> dict:
     """Create a compact, paste-friendly snapshot without writing any files."""
     data = aggregate(run_dir, max_episodes=10000)
@@ -79,6 +117,10 @@ def build_snapshot(run_dir: str) -> dict:
             "pose_error_late": mean(late, "pose_error_mean"),
             "pose_potential_early": mean(early, "pose_potential_mean"),
             "pose_potential_late": mean(late, "pose_potential_mean"),
+            "balance_best_s_max": max((float(e.get("balance_best_s", e.get("balance_s", 0)) or 0) for e in recent_eps), default=0.0),
+            "balance_total_s_mean": mean(recent_eps, "balance_total_s"),
+            "balance_fraction_mean": mean(recent_eps, "balance_fraction"),
+            "stability_score_mean": mean(recent_eps, "stability_score_mean"),
             "goal_hold_max_s": max(
                 (float(e.get("goal_hold_s", 0) or 0) for e in rows),
                 default=0.0),
@@ -89,6 +131,7 @@ def build_snapshot(run_dir: str) -> dict:
         }
 
     latest_update = recent_updates[-1] if recent_updates else {}
+    learning_progress = _learning_progress(episodes)
     return {
         "format": "eva-metrics-snapshot-v1",
         "captured_at": __import__("datetime").datetime.now().astimezone().isoformat(),
@@ -144,11 +187,13 @@ def build_snapshot(run_dir: str) -> dict:
                  for e in recent_eps], "fallen"),
         },
         "goal_families": families,
+        "learning_progress": learning_progress,
         "recent_episodes": recent_eps[-100:],
         "recent_updates": recent_updates[-50:],
         "notes": {
             "episode_window": "last 200 episodes for summary",
-            "upright_total_s": "not_applicable_for_goal_conditioned_policy",
+            "balance_s": "goal_relative_stable_support_duration",
+            "learning_progress": "weighted_composite_trend_not_a_single_training_objective",
             "raw_episodes": "last 100 episodes",
             "raw_updates": "last 50 PPO updates",
             "metric_direction": {
@@ -158,6 +203,9 @@ def build_snapshot(run_dir: str) -> dict:
                 "contact_error": "lower_is_better",
                 "pose_potential": "higher_is_better",
                 "goal_hold_s": "higher_is_better",
+                "balance_best_s": "higher_is_better",
+                "balance_total_s": "higher_is_better",
+                "balance_fraction": "higher_is_better",
                 "success_rate": "higher_is_better",
                 "falls_rate": "lower_is_better",
                 "policy_kl": "diagnostic_exact_gaussian_kl",
@@ -200,6 +248,9 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Reward эпизодов (rolling 20) — ↑ больше лучше</h3><canvas id="c1"></canvas></div>
   <div class="card"><h3>Success rate (rolling 20) — ↑ больше лучше</h3><canvas id="c2"></canvas></div>
   <div class="card"><h3>Удержание целевой позы, сек — ↑ больше лучше</h3><canvas id="c3"></canvas></div>
+  <div class="card"><h3>Лучшее непрерывное равновесие за эпизод, сек — ↑ больше лучше</h3><canvas id="c13"></canvas></div>
+  <div class="card"><h3>Доля времени в устойчивом состоянии — ↑ больше лучше</h3><canvas id="c14"></canvas></div>
+  <div class="card" id="progresscard"><h3>Общий прогресс обучения — 0–100</h3><div id="progressstatus">Сбор данных…</div><canvas id="c15"></canvas></div>
   <div class="card"><h3>Падения за update — ↓ меньше лучше</h3><canvas id="c4"></canvas></div>
   <div class="card"><h3>Качество позы (potential 0–1) — ↑ больше лучше</h3><canvas id="c5"></canvas></div>
   <div class="card"><h3>Ошибка позы — ↓ меньше лучше</h3><canvas id="c6"></canvas></div>
@@ -260,7 +311,9 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  const roll=(f)=>{const out=[];for(let i=0;i<eps.length;i++){const s=eps.slice(Math.max(0,i-n+1),i+1);out.push(s.reduce((a,e)=>a+f(e),0)/s.length);}return out;};
  draw(document.getElementById('c1'),roll(e=>e.reward),'#7fd1ae',false,-100,300);
  draw(document.getElementById('c2'),roll(e=>e.success?1:0),'#7fa8d1',false,0,1);
- draw(document.getElementById('c3'),eps.map(e=>e.goal_hold_s??e.balance_s??0),'#d1c07f',false,0,10);
+ draw(document.getElementById('c3'),eps.map(e=>e.goal_hold_s??0),'#d1c07f',false,0,2);
+ draw(document.getElementById('c13'),eps.map(e=>e.balance_best_s??e.balance_s??0),'#7fd1ae',false,0,5);
+ draw(document.getElementById('c14'),eps.map(e=>e.balance_fraction??0),'#7fa8d1',false,0,1);
  bars(document.getElementById('c4'),d.updates.slice(-40).map(u=>u.falls_sum20));
  draw(document.getElementById('c5'),eps.map(e=>e.pose_potential_mean??e.pose_potential??e.pose_potential_final??0),'#7fd1ae',false,0,1);
  draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??e.pose_error??e.pose_error_final??0),'#d18c7f',false,0,2);
@@ -269,6 +322,10 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  draw(document.getElementById('c7'),roll(e=>e.falls>0?1:0),'#d18c7f',false,0,1);
  draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
  draw(document.getElementById('c10'),d.updates.slice(-400).map(u=>u.ppo_clip_fraction??0),'#d1c07f',false,0,1);
+ const p=d.learning_progress||{};
+ const labels={improving:"🟢 Обучение улучшается",declining:"🔴 Обучение ухудшается",plateau:"🟡 Плато",collecting_data:"Сбор данных",insufficient_history:"Недостаточно истории"};
+ document.getElementById("progressstatus").textContent=(labels[p.status]||p.status)+" · "+(p.score==null?"—":p.score.toFixed(1)+"/100")+(p.delta_points==null?"":" · изменение "+(p.delta_points>0?"+":"")+p.delta_points+" п.п.");
+ draw(document.getElementById("c15"),(p.series||[]).map(x=>x.score??0),"#7fd1ae",false,0,100);
  const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
  bars(document.getElementById('c9'),Object.values(fam),Object.keys(fam));
  document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
