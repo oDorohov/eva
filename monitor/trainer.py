@@ -56,8 +56,9 @@ PUBLISH_HZ = 30
 ROLL_T = 256          # строк transition'ов на один rollout-чанк
 TARGET_ROWS = 2048    # строк transition'ов на один PPO update
 BATCH_EPISODES = 8    # эпизодов на update в stub-режиме
-EPISODE_MAX_S = {"pose-regions-1": 10.0, "pose-regions-2": 10.0,
-                 "pose-regions-3": 10.0}
+EPISODE_MAX_S = {"standing-10": 12.0, "standing-30": 35.0,
+                 "standing-60": 70.0}
+POSE_STAGE_NAMES = ("pose-regions-1", "pose-regions-2", "pose-regions-3")
 STAGE = 0             # совместимость: начальная стадия
 STAGE_NAMES_T = STAGE_NAMES
 AUTO_SAVE_UPDATES = 500
@@ -426,7 +427,8 @@ def save_ckpt(run_dir, update, episodes, seed, policy=None, stage=0):
     tmp = path + ".tmp"
     payload = {"update": update, "episodes": len(episodes), "seed": seed,
                "last_episode": episodes[-1] if episodes else None,
-               "stage": stage, "stage_names": STAGE_NAMES,
+               "stage": stage, "stage_names": (POSE_STAGE_NAMES if policy is not None
+                                      else STAGE_NAMES),
                "architecture": ARCHITECTURE_VERSION if policy is not None
                else "stub"}
     if policy is not None:
@@ -656,7 +658,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                         for ch in wcmds:
                             ch.put("stage", new_stage)
                     log_rec({"type": "event", "ts": time.time(),
-                             "msg": f"stage -> {STAGE_NAMES[new_stage]}"})
+                             "msg": f"stage -> {(POSE_STAGE_NAMES if policy_mode == 'ppo' else STAGE_NAMES)[new_stage]}"})
             if not any(streams_ep.values()):
                 break
         return got
