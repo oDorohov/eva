@@ -194,6 +194,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     pose_pot_sum = [0.0] * n_envs
     pose_pot_max = [0.0] * n_envs
     contact_err_sum = [0.0] * n_envs
+    root_angle_err_sum = [0.0] * n_envs
+    root_height_err_sum = [0.0] * n_envs
     pose_samples = [0] * n_envs
     need_goal = [True] * n_envs
     steps_cnt = [0] * n_envs
@@ -338,6 +340,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 pose_pot_sum[j] += pp
                 pose_pot_max[j] = max(pose_pot_max[j], pp)
                 contact_err_sum[j] += ce
+                root_angle_err_sum[j] += float(pose_info["root_angle_error"])
+                root_height_err_sum[j] += float(pose_info["root_height_error"])
                 pose_samples[j] += 1
             fallen = env.is_fallen()
             if fallen and not was_fallen[j]:
@@ -372,7 +376,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                        "balance_s": round(
                            goal_eps[j].best_hold_s if policy_mode == "ppo"
                            else eps[j].best_upright_time, 3),
-                       "upright_total_s": round(eps[j].total_upright_time, 3),
+                       "upright_total_s": (None if policy_mode == "ppo"
+                                           else round(eps[j].total_upright_time, 3)),
                        "falls": falls[j],
                        "success": succ, "stage": env_stages[j]}
                 if policy_mode == "ppo":
@@ -385,6 +390,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         "pose_potential_mean": round(pose_pot_sum[j] / max(1, pose_samples[j]), 4),
                         "pose_potential_max": round(pose_pot_max[j], 4),
                         "contact_error_mean": round(contact_err_sum[j] / max(1, pose_samples[j]), 4),
+                        "root_angle_error_mean": round(root_angle_err_sum[j] / max(1, pose_samples[j]), 4),
+                        "root_height_error_mean": round(root_height_err_sum[j] / max(1, pose_samples[j]), 4),
                         "pose_samples": pose_samples[j],
                         "goal_hold_s": round(float(goal_eps[j].best_hold_s), 3),
                         "goal_current_hold_s": round(float(goal_eps[j].hold_s), 3),
@@ -412,11 +419,16 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 pose_pot_sum[j] = 0.0
                 pose_pot_max[j] = 0.0
                 contact_err_sum[j] = 0.0
+                root_angle_err_sum[j] = 0.0
+                root_height_err_sum[j] = 0.0
                 pose_samples[j] = 0
                 need_goal[j] = True
                 if policy_mode == "ppo":
+                    global_episode_index = (
+                        ep_ids[j] * n_workers * n_envs
+                        + worker_id * n_envs + j)
                     goals[j], goal_families[j] = sample_pose_goal(
-                        env, pose_rng, ep_ids[j])
+                        env, pose_rng, global_episode_index)
                     goal_eps[j] = start_pose_episode(
                         env, goals[j], goal_families[j])
                     histories[j].fill(0.0)
@@ -530,7 +542,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     policy = ActorCritic(
         init_log_std=ppo_cfg.init_log_std).to(device)
     torch.set_num_threads(1)
-    opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    opt = torch.optim.Adam(policy.parameters(), lr=ppo_cfg.learning_rate)
     log_rec({"type": "event", "ts": time.time(),
              "msg": f"PPO learner device: {device}"})
     if warm_start:
@@ -868,6 +880,8 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                          "ppo_action_saturation": round(
                              stats.get("action_saturation", 0.0), 4),
                          "ppo_grad_norm": round(stats.get("grad_norm", 0.0), 5),
+                         "ppo_epochs_completed": int(stats.get("epochs_completed", 0)),
+                         "ppo_early_stopped": bool(stats.get("early_stopped", 0.0)),
                          "updates_per_s": round(
                              update / max(time.monotonic() - t_start,
                                           1e-9), 3)})
