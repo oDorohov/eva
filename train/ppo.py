@@ -15,7 +15,7 @@ import torch.nn.functional as F
 
 OBS_DIM = 173
 ACT_DIM = 65
-GOAL_DIM = 136  # joint target[65] + joint mask[65] + root quat[4] + height + root weight
+GOAL_DIM = 142  # joint target/mask + root quat/height/weight + 6 contact targets
 HISTORY_LEN = 8
 HISTORY_FRAME_DIM = OBS_DIM + ACT_DIM
 ARCHITECTURE_VERSION = "goal-conditioned-tcn-v1"
