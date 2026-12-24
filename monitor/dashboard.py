@@ -108,6 +108,8 @@ def build_snapshot(run_dir: str) -> dict:
             "approx_kl": latest_update.get("ppo_approx_kl"),
             "clip_fraction": latest_update.get("ppo_clip_fraction"),
             "policy_std": latest_update.get("ppo_policy_std"),
+            "epochs_completed": latest_update.get("ppo_epochs_completed"),
+            "early_stopped": latest_update.get("ppo_early_stopped"),
         },
         "recent_episode_summary": {
             "count": len(recent_eps),
@@ -124,9 +126,9 @@ def build_snapshot(run_dir: str) -> dict:
             "goal_hold_max_s": max(
                 (float(e.get("goal_hold_s", 0) or 0)
                  for e in recent_eps), default=0.0),
-            "upright_total_s_max": max(
-                (float(e.get("upright_total_s", 0) or 0)
-                 for e in recent_eps), default=0.0),
+            "root_angle_error_mean": mean(recent_eps, "root_angle_error_mean"),
+            "root_height_error_mean": mean(recent_eps, "root_height_error_mean"),
+            "contact_error_mean": mean(recent_eps, "contact_error_mean"),
             "success_rate": mean(recent_eps, "success"),
             "falls_rate": mean(
                 [{"fallen": 1 if (e.get("falls", 0) or 0) > 0 else 0}
@@ -137,10 +139,14 @@ def build_snapshot(run_dir: str) -> dict:
         "recent_updates": recent_updates[-50:],
         "notes": {
             "episode_window": "last 200 episodes for summary",
+            "upright_total_s": "not_applicable_for_goal_conditioned_policy",
             "raw_episodes": "last 100 episodes",
             "raw_updates": "last 50 PPO updates",
             "metric_direction": {
                 "pose_error": "lower_is_better",
+                "root_angle_error": "lower_is_better",
+                "root_height_error": "lower_is_better",
+                "contact_error": "lower_is_better",
                 "pose_potential": "higher_is_better",
                 "goal_hold_s": "higher_is_better",
                 "success_rate": "higher_is_better",
