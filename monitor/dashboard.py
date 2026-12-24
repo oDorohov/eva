@@ -51,7 +51,8 @@ def aggregate(run_dir: str, max_episodes: int = MAX_EPISODES_SHOWN) -> dict:
     ckpts = sorted(os.listdir(ck_dir)) if os.path.isdir(ck_dir) else []
     return {"run": run_info, "episodes": episodes, "updates": updates,
             "events": events[-50:], "ckpts": ckpts,
-            "total_episodes": len(all_episodes)}
+            "total_episodes": len(all_episodes),
+            "learning_progress": _learning_progress(all_episodes)}
 
 
 def _learning_progress(episodes, window: int = 40):
