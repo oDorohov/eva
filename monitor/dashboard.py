@@ -84,6 +84,11 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Success rate (rolling 20)</h3><canvas id="c2"></canvas></div>
   <div class="card"><h3>Удержание целевой позы, сек</h3><canvas id="c3"></canvas></div>
   <div class="card"><h3>Падения за update</h3><canvas id="c4"></canvas></div>
+  <div class="card"><h3>Качество позы (potential 0–1)</h3><canvas id="c5"></canvas></div>
+  <div class="card"><h3>Ошибка позы (меньше — лучше)</h3><canvas id="c6"></canvas></div>
+  <div class="card"><h3>Доля эпизодов с падением</h3><canvas id="c7"></canvas></div>
+  <div class="card"><h3>PPO: KL и clip fraction</h3><canvas id="c8"></canvas></div>
+  <div class="card"><h3>Семейства целевых поз (последние 200)</h3><canvas id="c9"></canvas></div>
   <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
 </main>
@@ -98,13 +103,13 @@ async function cmd(c){
    poll();
  }catch(e){state.textContent='Ошибка: '+e.message;}
 }
-function draw(cv,vals,color,fill){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
+function draw(cv,vals,color,fill,min=0,max=1){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
  c.clearRect(0,0,W,H);c.strokeStyle='#2a3138';c.strokeRect(.5,.5,W-1,H-1);
+ for(let k=0;k<=4;k++){const y=H-8-k*(H-18)/4;c.beginPath();c.moveTo(30,y);c.lineTo(W-4,y);c.stroke();c.fillStyle='#8fa1b3';c.fillText((min+(max-min)*k/4).toFixed(2),2,y+3);}
  if(!vals.length)return;c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
- const mx=Math.max(...vals,1e-9),mn=Math.min(...vals,0);
- vals.forEach((v,i)=>{const x=i/(vals.length-1)*(W-8)+4;const y=H-6-(v-mn)/(mx-mn||1)*(H-12);
+ vals.forEach((v,i)=>{const x=30+(vals.length<=1?0:i/(vals.length-1)*(W-36));const y=H-8-(Math.max(min,Math.min(max,v))-min)/(max-min||1)*(H-18);
    i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();
- c.fillStyle='#8fa1b3';c.fillText(vals[vals.length-1].toFixed(2),W-46,12);}
+ c.fillStyle='#8fa1b3';c.fillText(Number(vals[vals.length-1]).toFixed(3),W-55,12);}
 function bars(cv,vals){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
  c.clearRect(0,0,W,H);const mx=Math.max(...vals,1);
  vals.forEach((v,i)=>{const w=(W-8)/vals.length;const h=v/mx*(H-14);
@@ -114,10 +119,16 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
    `run ${d.run.run_dir||''} workers=${d.run.workers??'?'} envs=${d.run.envs??'?'} seed=${d.run.seed??'?'}`;
  const eps=d.episodes;const n=20;
  const roll=(f)=>{const out=[];for(let i=0;i<eps.length;i++){const s=eps.slice(Math.max(0,i-n+1),i+1);out.push(s.reduce((a,e)=>a+f(e),0)/s.length);}return out;};
- draw(document.getElementById('c1'),roll(e=>e.reward),'#7fd1ae');
- draw(document.getElementById('c2'),roll(e=>e.success?1:0),'#7fa8d1');
- draw(document.getElementById('c3'),roll(e=>e.balance_s),'#d1c07f');
+ draw(document.getElementById('c1'),roll(e=>e.reward),'#7fd1ae',false,-100,300);
+ draw(document.getElementById('c2'),roll(e=>e.success?1:0),'#7fa8d1',false,0,1);
+ draw(document.getElementById('c3'),eps.map(e=>e.goal_hold_s??e.balance_s??0),'#d1c07f',false,0,10);
  bars(document.getElementById('c4'),d.updates.slice(-40).map(u=>u.falls_sum20));
+ draw(document.getElementById('c5'),eps.map(e=>e.pose_potential_mean??0),'#7fd1ae',false,0,1);
+ draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??0),'#d18c7f',false,0,2);
+ draw(document.getElementById('c7'),roll(e=>e.falls>0?1:0),'#d18c7f',false,0,1);
+ draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
+ const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
+ bars(document.getElementById('c9'),Object.keys(fam),Object.values(fam));
  document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
  document.getElementById('log').textContent=d.events.map(e=>`${(e.ts).toFixed(0)} ${e.msg}`).join('\\n');
  document.getElementById('state').textContent=d.run.run_end?'завершён':'работает';
