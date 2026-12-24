@@ -1,8 +1,10 @@
-"""EVA — monitoring + training, trainer-скелет (этапы 3.0.3 / 3.3).
+"""EVA — parallel MuJoCo training with goal-conditioned whole-body PPO.
 
-Процесс обучения: пул воркеров (вариант B из docs/08 § 7). Каждый
-воркер шагает M сред EvaBodyEnv:
-- --policy ppo (дефолт, этап 3): политика ActorCritic; веса приходят
+Each worker advances M independent EvaBodyEnv instances. The PPO policy
+conditions every action on physical observation, a sampled PoseGoal and
+a causal history of recent observations/actions. Stub mode is retained
+only for monitoring infrastructure tests.
+- --policy ppo: goal-conditioned TCN ActorCritic; weights arrive
   от trainer'а командой "weights"; rollouts уходят в trainer'а,
   который делает PPO clip-update и рассылает веса обратно;
 - --policy stub: стабовая политика (случайный набор углов на эпизод) —
@@ -465,7 +467,11 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
 
     log_rec({"type": "run_start", "ts": time.time(), "run_dir": run_dir,
              "workers": n_workers, "envs": n_envs, "seed": seed0,
-             "bus": bus_name, "policy": policy_mode, "pushes": bool(pushes)})
+             "bus": bus_name, "policy": policy_mode, "pushes": bool(pushes),
+             "architecture": (ARCHITECTURE_VERSION if policy_mode == "ppo"
+                              else "stub"),
+             "goal_dim": GOAL_DIM if policy_mode == "ppo" else 0,
+             "history_len": HISTORY_LEN if policy_mode == "ppo" else 0})
     rollout_q = rollout_q or Queue()
     n_streams = n_workers * n_envs
     chunks_per_upd = max(1, TARGET_ROWS // (n_streams * ROLL_T))
