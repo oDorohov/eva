@@ -25,10 +25,10 @@ class FakeEnv:
 
     def __init__(self, height=0.83, tilt=5.0, fallen=False,
                  feet=(True, True), foot_xy=(0.0, 0.0), slide=(0.0, 0.0),
-                 ankle_deg=0.0):
+                 ankle_deg=0.0, pelvis_tilt=None):
         self._h = height
         self._tilt = tilt
-        self._pelvis_tilt = tilt
+        self._pelvis_tilt = tilt if pelvis_tilt is None else pelvis_tilt
         self._fallen = fallen
         self._feet = feet
         self._foot_xy = foot_xy
@@ -187,6 +187,15 @@ def test_trunk_tilt():
           env.pelvis_tilt_deg() < 1.0, f"pelvis={env.pelvis_tilt_deg():.2f}")
 
 
+def test_pelvis_tilt_required():
+    """Таз должен оставаться вертикальным независимо от наклона грудной клетки."""
+    env = FakeEnv(tilt=5.0, pelvis_tilt=20.0)
+    ep = EpisodeState()
+    step_reward(0, env, ep, dt=0.5)
+    check("standing: наклон таза прерывает серию при вертикальной грудной клетке",
+          ep.upright_time == 0.0 and ep.best_upright_time == 0.0)
+
+
 def test_initial_pose_ideal():
     env = EvaBodyEnv()
     ep = initial_pose(0, env)
@@ -284,6 +293,7 @@ def main():
     test_fall_penalty()
     test_upright_time()
     test_trunk_tilt()
+    test_pelvis_tilt_required()
     print("3. Критерии успеха")
     test_success()
     print("4. Начальные позы")
