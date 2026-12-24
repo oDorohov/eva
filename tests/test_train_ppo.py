@@ -125,9 +125,20 @@ def test_ppo():
     check("gae: форма (T,1) и конечность", adv.shape == (200, 1)
           and torch.isfinite(adv).all())
     buf1 = {k: v.unsqueeze(1) for k, v in buf.items()}
+    params_before = [p.detach().clone() for p in policy.parameters()]
     s1 = ppo_update(buf1, policy, opt, PPOCfg())
+    params_changed = any(
+        not torch.equal(before, after.detach())
+        for before, after in zip(params_before, policy.parameters()))
     check("ppo_update: лоссы конечны",
           all(np.isfinite(list(s1.values()))), str(s1))
+    check("ppo_update: rollout собран текущей политикой",
+          abs(s1["initial_approx_kl"]) < 1e-5
+          and abs(s1["initial_ratio_mean"] - 1.0) < 1e-5,
+          f"KL={s1['initial_approx_kl']:.2e}, "
+          f"ratio={s1['initial_ratio_mean']:.6f}")
+    check("ppo_update: параметры Actor/Critic реально изменились",
+          params_changed)
     s2 = ppo_update(buf1, policy, opt, PPOCfg())
     check("ppo_update: второй апдейт конечен",
           all(np.isfinite(list(s2.values()))), str(s2))
