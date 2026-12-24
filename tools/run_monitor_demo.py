@@ -61,9 +61,30 @@ def main() -> int:
                             a.pushes),
                       daemon=False)
     trainer.start()
-    viewer = subprocess.Popen(
-        [sys.executable, os.path.join(EVA, "monitor", "viewer_ext.py"),
-         "--bus", bus_train.name, "--demo-bus", bus_demo.name])
+
+    viewer_lock = threading.Lock()
+    viewer_proc = None
+
+    def start_viewer(source="train"):
+        nonlocal viewer_proc
+        command = [sys.executable,
+                   os.path.join(EVA, "monitor", "viewer_ext.py"),
+                   "--bus", bus_train.name, "--demo-bus", bus_demo.name]
+        if source == "demo":
+            command.extend(["--source", "demo"])
+        viewer_proc = subprocess.Popen(command)
+        print(f"viewer started (source={source}, pid={viewer_proc.pid})",
+              flush=True)
+        return viewer_proc
+
+    def ensure_viewer(source="train"):
+        with viewer_lock:
+            if viewer_proc is not None and viewer_proc.poll() is None:
+                return False
+            start_viewer(source)
+            return True
+
+    ensure_viewer()
 
     def demo_watcher():
         print("demo watcher: started", flush=True)
@@ -75,6 +96,10 @@ def main() -> int:
             if c != "demo":
                 continue
             try:
+                reopened = ensure_viewer(source="demo")
+                if reopened:
+                    print("viewer was closed; reopened directly in demo mode",
+                          flush=True)
                 ck_dir = os.path.join(run_dir, "ckpts")
                 cks = sorted((os.path.join(ck_dir, f) for f in os.listdir(ck_dir)
                               if f.startswith("ckpt_") and f.endswith(".pt")),
@@ -108,7 +133,13 @@ def main() -> int:
         pass
     cmd_q.put("stop")
     trainer.join(timeout=30)
-    viewer.terminate()
+    with viewer_lock:
+        if viewer_proc is not None and viewer_proc.poll() is None:
+            viewer_proc.terminate()
+            try:
+                viewer_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                viewer_proc.kill()
     srv.shutdown()
     bus_train.close()
     bus_demo.close()
