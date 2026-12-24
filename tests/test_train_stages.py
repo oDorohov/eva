@@ -91,7 +91,8 @@ def test_height_band():
           abs(r - (expect + 2 * FOOT_UNDER_BONUS)) < 1e-9, f"r={r}")
     env2 = FakeEnv(height=0.77)   # частичное качество высоты
     r2 = step_reward(0, env2, EpisodeState())
-    expected2 = (1.5 * (1.0 - 5.0 / 45.0) * (1.0 - 0.06 / 0.20)
+    expected2 = ((1.0 - 5.0 / 45.0) * (1.0 - 0.06 / 0.20)
+                 + 0.5 * (1.0 - 5.0 / 45.0)
                  + 2 * FOOT_UNDER_BONUS)
     check("standing: таз 0.77 — частичная высотная награда",
           abs(r2 - expected2) < 1e-9, f"r={r2} expect={expected2}")
