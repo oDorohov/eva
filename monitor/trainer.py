@@ -208,6 +208,14 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     support_contact_sum = [0.0] * n_envs
     torso_support_steps = [0] * n_envs
     arm_support_steps = [0] * n_envs
+    # Reward-component and balance-recovery telemetry (per episode):
+    stability_rew_sum = [0.0] * n_envs
+    balance_rew_sum = [0.0] * n_envs
+    near_fall_rew_sum = [0.0] * n_envs
+    cp_error_sum = [0.0] * n_envs
+    no_support_steps = [0] * n_envs
+    near_fall_steps = [0] * n_envs
+    ep_saw_nearfall = [False] * n_envs
     need_goal = [True] * n_envs
     steps_cnt = [0] * n_envs
     pending_weights = []
@@ -370,6 +378,18 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 categories = pose_info.get("support_categories", ())
                 torso_support_steps[j] += int("torso" in categories)
                 arm_support_steps[j] += int("arms" in categories)
+                comps = pose_info.get("reward_components", {})
+                stability_rew_sum[j] += float(comps.get("stability", 0.0))
+                balance_rew_sum[j] += float(comps.get("balance", 0.0)
+                                            + comps.get("inside_bonus", 0.0))
+                near_fall_rew_sum[j] += float(comps.get("near_fall", 0.0))
+                cp_error_sum[j] += float(
+                    pose_info.get("capture_point_error", 0.0))
+                if not pose_info.get("support_observable", False):
+                    no_support_steps[j] += 1
+                if pose_info.get("near_fall", False):
+                    near_fall_steps[j] += 1
+                    ep_saw_nearfall[j] = True
             fallen = (bool(pose_info["fallen"]) if policy_mode == "ppo"
                       else env.is_fallen())
             if fallen and not was_fallen[j]:
@@ -443,6 +463,15 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         "support_contact_mean": round(support_contact_sum[j] / max(1, pose_samples[j]), 2),
                         "torso_support_fraction": round(torso_support_steps[j] / max(1, pose_samples[j]), 4),
                         "arm_support_fraction": round(arm_support_steps[j] / max(1, pose_samples[j]), 4),
+                        "stability_reward_mean": round(stability_rew_sum[j] / max(1, pose_samples[j]), 4),
+                        "balance_reward_mean": round(balance_rew_sum[j] / max(1, pose_samples[j]), 4),
+                        "near_fall_reward_mean": round(near_fall_rew_sum[j] / max(1, pose_samples[j]), 4),
+                        "capture_point_error_mean": round(cp_error_sum[j] / max(1, pose_samples[j]), 4),
+                        "no_support_fraction": round(no_support_steps[j] / max(1, pose_samples[j]), 4),
+                        "near_fall_steps": near_fall_steps[j],
+                        "fell_after_nearfall": bool(ep_saw_nearfall[j] and fallen),
+                        "recovery_attempts": goal_eps[j].recovery_attempts,
+                        "recovery_successes": goal_eps[j].recovery_successes,
                     })
                 if disturbers is not None and disturbers[j].n_pushes:
                     d = disturbers[j]
@@ -481,6 +510,13 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 support_contact_sum[j] = 0.0
                 torso_support_steps[j] = 0
                 arm_support_steps[j] = 0
+                stability_rew_sum[j] = 0.0
+                balance_rew_sum[j] = 0.0
+                near_fall_rew_sum[j] = 0.0
+                cp_error_sum[j] = 0.0
+                no_support_steps[j] = 0
+                near_fall_steps[j] = 0
+                ep_saw_nearfall[j] = False
                 need_goal[j] = True
                 if policy_mode == "ppo":
                     global_episode_index = (
@@ -919,6 +955,38 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                              else 0.0, 3),
                          "falls_sum20": int(sum(r["falls"] for r in recent))
                          if recent else 0,
+                         "dynamic_margin_mean20": round(float(np.mean(
+                             [r.get("dynamic_margin_mean_m", 0.0)
+                              for r in recent])) if recent else 0.0, 4),
+                         "capture_point_error_mean20": round(float(np.mean(
+                             [r.get("capture_point_error_mean", 0.0)
+                              for r in recent])) if recent else 0.0, 4),
+                         "stability_reward_mean20": round(float(np.mean(
+                             [r.get("stability_reward_mean", 0.0)
+                              for r in recent])) if recent else 0.0, 4),
+                         "balance_reward_mean20": round(float(np.mean(
+                             [r.get("balance_reward_mean", 0.0)
+                              for r in recent])) if recent else 0.0, 4),
+                         "near_fall_reward_mean20": round(float(np.mean(
+                             [r.get("near_fall_reward_mean", 0.0)
+                              for r in recent])) if recent else 0.0, 4),
+                         "no_support_fraction_mean20": round(float(np.mean(
+                             [r.get("no_support_fraction", 0.0)
+                              for r in recent])) if recent else 0.0, 4),
+                         "recovery_attempts_sum20": int(sum(
+                             r.get("recovery_attempts", 0)
+                             for r in recent)),
+                         "recovery_successes_sum20": int(sum(
+                             r.get("recovery_successes", 0)
+                             for r in recent)),
+                         "balance_recovery_rate20": round(
+                             sum(r.get("recovery_successes", 0)
+                                 for r in recent)
+                             / max(1, sum(r.get("recovery_attempts", 0)
+                                          for r in recent)), 3),
+                         "falls_after_nearfall_sum20": int(sum(
+                             bool(r.get("fell_after_nearfall"))
+                             for r in recent)),
                          "stage": curriculum.stage,
                          "ppo_policy_loss": round(stats.get("clip", 0.0), 5),
                          "ppo_vf": round(stats.get("vf", 0.0), 4),
