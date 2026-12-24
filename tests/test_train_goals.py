@@ -122,3 +122,32 @@ def test_invalid_goal_orientation_is_a_terminal_failure():
     assert env.is_fallen_for_goal((0.0, 0.0, 0.0, 0.0), 0.12)
     assert env.is_fallen_for_goal((float("nan"), 0.0, 0.0, 0.0), 0.12)
 
+
+def test_pose_match_without_observable_support_is_not_marked_stable():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    env.data.qpos[qadr:qadr + 3] = [0.0, 0.0, 0.12]
+    env.data.qpos[qadr + 3:qadr + 7] = [0.70710678, 0.0, 0.70710678, 0.0]
+    mujoco.mj_forward(env.model, env.data)
+
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_TARGET] = _angles_to_normalized(
+        env.joint_angles(), env.joint_lo, env.joint_hi)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = env.data.qpos[qadr + 3:qadr + 7]
+    goal[ROOT_HEIGHT] = env.pelvis_height()
+    goal[ROOT_WEIGHT] = 0.75
+    # Current contact contract has no torso/back support channel.
+    goal[CONTACT_TARGET] = 0.0
+
+    episode = start_pose_episode(env, goal, "lying-unobservable-support")
+    _, info = pose_step_reward(env, episode)
+
+    assert not info["fallen"]
+    assert not info["support_observable"]
+    assert not info["stable"]
+    assert info["stability_score"] == 0.0
+
