@@ -52,7 +52,46 @@ def aggregate(run_dir: str, max_episodes: int = MAX_EPISODES_SHOWN) -> dict:
     return {"run": run_info, "episodes": episodes, "updates": updates,
             "events": events[-50:], "ckpts": ckpts,
             "total_episodes": len(all_episodes),
-            "learning_progress": _learning_progress(all_episodes)}
+            "learning_progress": _learning_progress(all_episodes),
+            "points": _points_summary(all_episodes)}
+
+
+def _points_summary(episodes, window: int = 40):
+    """Game-style score: the reward points actually earned.
+
+    total_points — cumulative reward over all episodes of the run;
+    recent20_points / recent20_mean — points earned in the last 20 episodes;
+    status — trend of the mean points per episode (last `window` episodes
+    versus the previous `window`); series — cumulative points per episode,
+    for the chart. Points are the honest bottom line: everything the task
+    pays (progress, balance, holds, milestones) minus everything it charges
+    (lying down, falls).
+    """
+    cumulative = []
+    total = 0.0
+    for e in episodes:
+        r = e.get("reward")
+        if isinstance(r, (int, float)):
+            total += float(r)
+        cumulative.append(round(total, 2))
+    rewards = [float(e["reward"]) for e in episodes
+               if isinstance(e.get("reward"), (int, float))]
+    recent20 = sum(rewards[-20:])
+    status, delta = "collecting_data", None
+    if len(rewards) >= window * 2:
+        delta = ((sum(rewards[-window:])
+                  - sum(rewards[-2 * window:-window])) / window)
+        status = ("improving" if delta >= 0.5
+                  else "declining" if delta <= -0.5 else "plateau")
+    elif len(rewards) >= window:
+        status = "insufficient_history"
+    return {"total_points": round(total, 1),
+            "recent20_points": round(recent20, 1),
+            "recent20_mean": (round(recent20 / min(20, len(rewards)), 2)
+                              if rewards else None),
+            "status": status,
+            "delta_points": round(delta, 2) if delta is not None else None,
+            "series": cumulative[-200:]}
 
 
 def _learning_progress(episodes, window: int = 40):
@@ -195,6 +234,7 @@ def build_snapshot(run_dir: str) -> dict:
         },
         "goal_families": families,
         "learning_progress": learning_progress,
+        "points": data.get("points"),
         "recent_episodes": recent_eps[-100:],
         "recent_updates": recent_updates[-50:],
         "notes": {
@@ -271,9 +311,11 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Доля эпизодов с падением — ↓</h3>
    <div class="desc">Доля эпизодов с терминальным падением (−8 после окна восстановления 0.4 с). Должна снижаться.</div>
    <canvas id="c7"></canvas></div>
-  <div class="card" id="progresscard"><h3>Общий прогресс обучения — 0–100</h3>
-   <div class="desc">Взвешенный тренд: равновесие 25%, поза 25%, удержание 15%, успех 20%, отсутствие падений 15%. Ориентир, не цель обучения.</div>
-   <div id="progressstatus">Сбор данных…</div><div id="progresscomponents"></div><canvas id="c15"></canvas></div>
+  <div class="card" id="progresscard"><h3>Очки — заработано наградой</h3>
+   <div class="desc">Сколько очков она реально набрала: сумма наград за все эпизоды прогона — прогресс к цели, равновесие, удержание, вехи — минус штрафы за лежание и падения. Очки растут — учится; падают — закрепляет плохие схемы.</div>
+   <div id="progressstatus" style="font-size:22px;color:#7fd1ae;font-weight:700;margin:4px 0">—</div>
+   <div id="progresscomponents" class="desc">—</div>
+   <canvas id="c15"></canvas></div>
 
   <div class="sect">Задача — поза и удержание</div>
   <div class="card"><h3>Success rate (rolling 20) — ↑</h3>
@@ -340,7 +382,7 @@ PAGE = """<!doctype html>
     <b>recovery_attempts / recovery_successes</b> — попытки и удачные выходы из зоны падения.<br>
     <b>policy_std / entropy (в update)</b> — исследование политики. Слишком низкая = залипание в одной схеме.<br>
     <b>policy_kl / clip_fraction</b> — диагностика PPO: скорость изменения политики; аномальные значения = обучение нестабильно.<br>
-    <b>Общий прогресс</b> — взвешенный композит тренда (равновесие 25%, поза 25%, удержание 15%, успех 20%, отсутствие падений 15%). Это ориентир, не цель обучения.
+    <b>Очки</b> — суммарно заработанная награда за все эпизоды прогона (прогресс, равновесие, удержание, вехи минус штрафы за лежание и падения). Растут — она учится.
    </div>
   </div>
 </main>
@@ -406,12 +448,13 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  draw(document.getElementById('c7'),roll(e=>e.falls>0?1:0),'#d18c7f',false,0,1);
  draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
  draw(document.getElementById('c10'),d.updates.slice(-400).map(u=>u.ppo_clip_fraction??0),'#d1c07f',false,0,1);
- const p=d.learning_progress||{};
- const labels={improving:"🟢 Обучение улучшается",declining:"🔴 Обучение ухудшается",plateau:"🟡 Плато",collecting_data:"Сбор данных",insufficient_history:"Недостаточно истории"};
- document.getElementById("progressstatus").textContent=(labels[p.status]||p.status)+" · "+(p.score==null?"—":p.score.toFixed(1)+"/100")+(p.delta_points==null?"":" · изменение "+(p.delta_points>0?"+":"")+p.delta_points+" п.п.");
- const pc=p.components||{};const pn={balance:"равновесие",pose:"поза",hold:"удержание",success:"успешность",falls:"отсутствие падений"};
- document.getElementById("progresscomponents").textContent=Object.keys(pc).map(k=>pn[k]+": "+Math.round(pc[k]*100)+"%").join(" · ");
- draw(document.getElementById("c15"),(p.series||[]).map(x=>x.score??0),"#7fd1ae",false,0,100);
+ const p=d.points||{};
+ const labels={improving:"🟢 очки растут — она учится",declining:"🔴 очки падают — закрепляет плохое",plateau:"🟡 плато по очкам",collecting_data:"Сбор данных",insufficient_history:"Недостаточно истории"};
+ document.getElementById("progressstatus").textContent=(p.total_points==null?"—":Number(p.total_points).toLocaleString("ru-RU"))+" очков";
+  document.getElementById("progresscomponents").textContent=(labels[p.status]||p.status)+(p.recent20_mean==null?"":" · последние 20 эпизодов: "+p.recent20_points+" очк. (в среднем "+p.recent20_mean+" за эпизод)");
+ const ps=p.series||[];
+  if(ps.length){const mn=Math.min(...ps),mx=Math.max(...ps);
+   draw(document.getElementById("c15"),ps,"#7fd1ae",false,mn===mx?mn-1:mn,mx===mn?mx+1:mx);}
  const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
  bars(document.getElementById('c9'),Object.values(fam),Object.keys(fam));
  document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
