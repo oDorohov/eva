@@ -111,6 +111,35 @@ def test_ppo_config_matches_120hz_control_horizon():
     assert cfg.clip == 0.15
 
 
+def test_ppo_stops_epochs_when_exact_kl_exceeds_target():
+    torch.manual_seed(303)
+    policy = ActorCritic()
+    T, B = 8, 2
+    obs = torch.randn(T, B, OBS_DIM)
+    goal = torch.randn(T, B, GOAL_DIM)
+    history = torch.randn(T, B, HISTORY_LEN, HISTORY_FRAME_DIM)
+    with torch.no_grad():
+        dist, values = policy.dist(
+            obs.reshape(-1, OBS_DIM),
+            goal.reshape(-1, GOAL_DIM),
+            history.reshape(-1, HISTORY_LEN, HISTORY_FRAME_DIM))
+        actions = torch.tanh(dist.sample())
+        logp = policy.squashed_log_prob(dist, actions)
+    buf = {
+        "obs": obs, "goal": goal, "history": history,
+        "acts": actions.reshape(T, B, ACT_DIM),
+        "logp": logp.reshape(T, B), "value": values.reshape(T, B),
+        "rew": torch.randn(T, B), "done": torch.zeros(T, B),
+        "last_value": torch.zeros(B),
+    }
+    cfg = PPOCfg(learning_rate=0.1, target_kl=1e-8, epochs=4)
+    opt = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
+    stats = ppo_update(buf, policy, opt, cfg)
+    assert stats["early_stopped"] == 1.0
+    assert stats["epochs_completed"] == 1.0
+    assert stats["approx_kl"] > cfg.target_kl
+
+
 
 def test_goal_and_history_condition_the_policy():
     torch.manual_seed(101)
