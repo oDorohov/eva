@@ -230,6 +230,11 @@ class EvaBodyEnv:
         return rot.T @ np.array([0.0, 0.0, -1.0])
 
     def foot_xy(self, side: str) -> tuple:
+        """Горизонтальные координаты (x, y) центра тела стопы в мире."""
+        bid = self._foot_bodies[side]
+        return float(self.data.xpos[bid, 0]), float(self.data.xpos[bid, 1])
+
+    def foot_slide_speeds(self) -> tuple:
         """(правая, левая): скорость подошв в касательной плоскости (м/с).
 
         Оценивается по горизонтальному смещению тел стоп между вызовами
