@@ -251,7 +251,7 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Удержание целевой позы, сек — ↑ больше лучше</h3><canvas id="c3"></canvas></div>
   <div class="card"><h3>Лучшее непрерывное равновесие за эпизод, сек — ↑ больше лучше</h3><canvas id="c13"></canvas></div>
   <div class="card"><h3>Доля времени в устойчивом состоянии — ↑ больше лучше</h3><canvas id="c14"></canvas></div>
-  <div class="card" id="progresscard"><h3>Общий прогресс обучения — 0–100</h3><div id="progressstatus">Сбор данных…</div><canvas id="c15"></canvas></div>
+  <div class="card" id="progresscard"><h3>Общий прогресс обучения — 0–100</h3><div id="progressstatus">Сбор данных…</div><div id="progresscomponents"></div><canvas id="c15"></canvas></div>
   <div class="card"><h3>Падения за update — ↓ меньше лучше</h3><canvas id="c4"></canvas></div>
   <div class="card"><h3>Качество позы (potential 0–1) — ↑ больше лучше</h3><canvas id="c5"></canvas></div>
   <div class="card"><h3>Ошибка позы — ↓ меньше лучше</h3><canvas id="c6"></canvas></div>
@@ -326,6 +326,8 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  const p=d.learning_progress||{};
  const labels={improving:"🟢 Обучение улучшается",declining:"🔴 Обучение ухудшается",plateau:"🟡 Плато",collecting_data:"Сбор данных",insufficient_history:"Недостаточно истории"};
  document.getElementById("progressstatus").textContent=(labels[p.status]||p.status)+" · "+(p.score==null?"—":p.score.toFixed(1)+"/100")+(p.delta_points==null?"":" · изменение "+(p.delta_points>0?"+":"")+p.delta_points+" п.п.");
+ const pc=p.components||{};const pn={balance:"равновесие",pose:"поза",hold:"удержание",success:"успешность",falls:"отсутствие падений"};
+ document.getElementById("progresscomponents").textContent=Object.keys(pc).map(k=>pn[k]+": "+Math.round(pc[k]*100)+"%").join(" · ");
  draw(document.getElementById("c15"),(p.series||[]).map(x=>x.score??0),"#7fd1ae",false,0,100);
  const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
  bars(document.getElementById('c9'),Object.values(fam),Object.keys(fam));
