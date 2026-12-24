@@ -111,6 +111,8 @@ def build_snapshot(run_dir: str) -> dict:
             "policy_std": latest_update.get("ppo_policy_std"),
             "epochs_completed": latest_update.get("ppo_epochs_completed"),
             "early_stopped": latest_update.get("ppo_early_stopped"),
+            "kl_limited": latest_update.get("ppo_kl_limited"),
+            "actor_learning_rate": latest_update.get("ppo_actor_learning_rate"),
             "gamma": latest_update.get("ppo_gamma"),
             "lambda": latest_update.get("ppo_lambda"),
             "learning_rate": latest_update.get("ppo_learning_rate"),
