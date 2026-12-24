@@ -7,7 +7,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from sim.env import EvaBodyEnv  # noqa: E402
-from train.ppo import (ActorCritic, PPOCfg, action_to_targets,  # noqa: E402
+from train.ppo import (OBS_DIM, ActorCritic, PPOCfg, action_to_targets,  # noqa: E402
                        gae, ppo_update)
 from train.stages import EpisodeState, initial_pose, step_reward  # noqa: E402
 
@@ -52,8 +52,10 @@ def test_ppo():
     opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
     env = EvaBodyEnv()
     buf = collect(policy, env, 200)
-    check("rollout: формы буфера", buf["obs"].shape == (200, 142)
-          and buf["acts"].shape == (200, 65) and buf["rew"].shape == (200,))
+    check("env observation: 145 компонентов", env.observation().shape == (OBS_DIM,))
+    check("rollout: формы буфера", buf["obs"].shape == (200, OBS_DIM)
+          and OBS_DIM == 145 and buf["acts"].shape == (200, 65)
+          and buf["rew"].shape == (200,))
     adv = gae(buf["rew"].unsqueeze(1), buf["value"].unsqueeze(1),
               buf["done"].unsqueeze(1), 0.99, 0.95)
     check("gae: форма (T,1) и конечность", adv.shape == (200, 1)
@@ -73,6 +75,13 @@ def test_ppo():
     tgt = action_to_targets(a, lo, hi)
     check("targets внутри joint-ограничений",
           bool(((tgt >= lo - 1e-9) & (tgt <= hi + 1e-9)).all()))
+    neutral = np.clip(np.zeros_like(lo), lo, hi)
+    zero_targets = action_to_targets(np.zeros_like(lo), lo, hi)
+    check("нулевое действие соответствует нейтральной позе",
+          np.allclose(zero_targets, neutral, atol=1e-9))
+    check("границы действия отображаются в границы суставов",
+          np.allclose(action_to_targets(-np.ones_like(lo), lo, hi), lo)
+          and np.allclose(action_to_targets(np.ones_like(hi), lo, hi), hi))
     check("grads flowing", any(p.grad is not None and p.grad.abs().sum() > 0
                                for p in policy.parameters()))
 

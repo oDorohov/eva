@@ -28,6 +28,7 @@ class FakeEnv:
                  ankle_deg=0.0):
         self._h = height
         self._tilt = tilt
+        self._pelvis_tilt = tilt
         self._fallen = fallen
         self._feet = feet
         self._foot_xy = foot_xy
@@ -40,6 +41,9 @@ class FakeEnv:
 
     def trunk_tilt_deg(self):
         return self._tilt
+
+    def pelvis_tilt_deg(self):
+        return self._pelvis_tilt
 
     def is_fallen(self):
         return self._fallen
@@ -138,31 +142,49 @@ def test_fall_penalty():
 
 
 def test_upright_time():
-    """upright_time — время устойчивого стояния; падение его замораживает."""
-    env = EvaBodyEnv()
-    env.reset(stand=True)
-    ep = initial_pose(0, env)
-    env.step(10)   # посадка: стопы стоят в 5 мм над полом до первого шага
+    """Таймер серии сбрасывается при потере критерия, лучший отрезок хранится."""
+    env = FakeEnv()
+    ep = EpisodeState()
     step_reward(0, env, ep, dt=1.0)
-    check("standing: upright_time накапливается в стойке",
-          abs(ep.upright_time - 1.0) < 1e-9, f"t={ep.upright_time}")
-    env.data.qpos[2] = 0.30
-    import mujoco
-    mujoco.mj_forward(env.model, env.data)
-    step_reward(0, env, ep, dt=1.0)
-    check("standing: после падения время не накапливается",
-          abs(ep.upright_time - 1.0) < 1e-9, f"t={ep.upright_time}")
+    check("standing: серия накапливается", abs(ep.upright_time - 1.0) < 1e-9)
+    env._tilt = 20.0
+    step_reward(0, env, ep, dt=0.5)
+    check("standing: потеря вертикальности сбрасывает серию", ep.upright_time == 0.0)
+    check("standing: лучший отрезок сохраняется",
+          abs(ep.best_upright_time - 1.0) < 1e-9)
+    env._tilt = 5.0
+    step_reward(0, env, ep, dt=0.25)
+    check("standing: после восстановления начинается новая серия",
+          abs(ep.upright_time - 0.25) < 1e-9)
+    check("standing: суммарное время учитывает оба отрезка",
+          abs(ep.total_upright_time - 1.25) < 1e-9)
+    check("standing: успех 10 с не засчитывается по сумме отрезков",
+          not episode_success(0, ep, 2.0))
 
 
 def test_success():
     ep = EpisodeState()
-    ep.upright_time = 10.0
-    check("success standing-10: 10 с", episode_success(0, ep, 12.0))
-    ep.upright_time = 9.9
+    ep.best_upright_time = 10.0
+    check("success standing-10: непрерывные 10 с", episode_success(0, ep, 12.0))
+    ep.best_upright_time = 9.9
     check("success standing-10: 9.9 с — нет",
           not episode_success(0, ep, 12.0))
-    ep.upright_time = 60.0
-    check("success standing-60: 60 с", episode_success(2, ep, 70.0))
+    ep.best_upright_time = 60.0
+    check("success standing-60: непрерывные 60 с", episode_success(2, ep, 70.0))
+
+
+def test_trunk_tilt():
+    """Наклон грудной клетки учитывает позвоночник, а не только таз."""
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    import mujoco
+    jid = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_JOINT, "spine")
+    env.data.qpos[env.model.jnt_qposadr[jid]] = np.radians(20.0)
+    mujoco.mj_forward(env.model, env.data)
+    check("trunk tilt: наклон позвоночника виден по грудной клетке",
+          env.trunk_tilt_deg() > 15.0, f"trunk={env.trunk_tilt_deg():.2f}")
+    check("trunk tilt: таз при этом остаётся вертикальным",
+          env.pelvis_tilt_deg() < 1.0, f"pelvis={env.pelvis_tilt_deg():.2f}")
 
 
 def test_initial_pose_ideal():
@@ -197,7 +219,8 @@ def test_initial_pose_deviations():
         ok_j = all(abs(v) <= jdeg + 1e-6 for v in ja)
         ok_p = (abs(env.data.qpos[0]) <= pm + 1e-9
                 and abs(env.data.qpos[1]) <= pm + 1e-9)
-        ok_t = env.trunk_tilt_deg() <= tdeg * 1.5 + 1e-6
+        ok_t = (env.pelvis_tilt_deg() <= tdeg * 1.5 + 1e-6
+                and env.trunk_tilt_deg() <= tdeg * 3.1 + 1e-6)
         check(f"поза {stage}: шарниры в пределах ±{jdeg}°", ok_j,
               f"max={max(abs(v) for v in ja):.2f}")
         check(f"поза {stage}: таз в пределах ±{pm} м", ok_p)
@@ -260,6 +283,7 @@ def main():
     test_ankle_penalty()
     test_fall_penalty()
     test_upright_time()
+    test_trunk_tilt()
     print("3. Критерии успеха")
     test_success()
     print("4. Начальные позы")

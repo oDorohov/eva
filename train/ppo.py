@@ -1,7 +1,7 @@
 """EVA — этап 3.2: PPO-политика и clip-update (torch, GPU).
 
 Контракты:
-- наблюдение = env.observation() (142,): база (pos, quat, linvel) +
+- наблюдение = env.observation() (145,): база (pos, quat, линейная и угловая скорости) +
   углы и скорости 65 суставов + 2 флага контакта стоп (docs/09 § 2);
 - действие = 65 целевых углов (рад) в нормированном пространстве
   [-1, 1] гауссовой политики; при применении клиппуются по
@@ -20,7 +20,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-OBS_DIM = 142   # 140 базовых + 2 флага контакта стоп (standing, docs/09)
+OBS_DIM = 145   # база + скорости root + 65 углов/скоростей + 2 контакта
 ACT_DIM = 65
 
 
@@ -118,6 +118,14 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
 
 def action_to_targets(action: np.ndarray, lo: np.ndarray,
                       hi: np.ndarray) -> np.ndarray:
-    """Нормированное действие [-1,1] -> целевые углы (рад)."""
-    a = np.clip(action, -1.0, 1.0)
-    return lo + (a + 1.0) / 2.0 * (hi - lo)
+    """[-1,1] -> целевые углы; нулевое действие соответствует нейтрали.
+
+    Нейтраль — 0 рад, ограниченная диапазоном сустава. Положительная и
+    отрицательная половины диапазона масштабируются независимо.
+    """
+    a = np.clip(np.asarray(action), -1.0, 1.0)
+    neutral = np.clip(np.zeros_like(lo, dtype=float), lo, hi)
+    positive_span = hi - neutral
+    negative_span = neutral - lo
+    return neutral + np.where(a >= 0.0, a * positive_span,
+                              a * negative_span)

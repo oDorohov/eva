@@ -6,9 +6,8 @@
 Контракты (docs § 3, спецификация docs/06 § 2):
 - Действие среды = целевые углы 65 шарниров (рад) — тот же формат,
   который в Этапе 3 выдаёт политика, а в Этапе 4 — Behavior Engine.
-- Наблюдение = позиции/скорости суставов + база (позиция, кватернион,
-  линейная скорость) + 2 флага контакта стоп с полом (142 значения,
-  docs/09 § 2).
+- Наблюдение = база (позиция, кватернион, линейная и угловая скорости)
+  + позиции/скорости суставов + 2 флага контакта стоп (145 значений).
 - Частота физики 120 Гц задаётся в MJCF (docs § 3.4).
 """
 from __future__ import annotations
@@ -80,6 +79,8 @@ class EvaBodyEnv:
             s: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY,
                                  f"foot_{s}")
             for s in ("r", "l")}
+        self._chest_body_id = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_BODY, "chest")
         # трекинг стоп для оценки скольжения: (time, (xr, yr), (xl, yl))
         self._foot_track = None
         # диапазоны ограничений (для проверки и для клиппинга целей)
@@ -177,36 +178,51 @@ class EvaBodyEnv:
         return out
 
     def observation(self) -> np.ndarray:
-        """Наблюдение (142): база (pos, quat, linvel) + углы и скорости
-        суставов + 2 флага контакта стоп с полом (правая, левая)
-        (docs/09 § 2, решение заказчика 23.12)."""
-        pelvis_adr = self.model.jnt_qposadr[
-            mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")]
-        base = self.data.qpos[pelvis_adr:pelvis_adr + 7]
-        linvel = self.data.qvel[0:3]
+        """Наблюдение (145): база (pos, quat, линейная и угловая скорости)
+        + углы и скорости 65 суставов + 2 флага контакта стоп с полом."""
+        root_id = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+        qpos_adr = self.model.jnt_qposadr[root_id]
+        dof_adr = self.model.jnt_dofadr[root_id]
+        base = self.data.qpos[qpos_adr:qpos_adr + 7]
+        linvel = self.data.qvel[dof_adr:dof_adr + 3]
+        angvel = self.data.qvel[dof_adr + 3:dof_adr + 6]
         r_on, l_on = self.feet_on_floor()
-        return np.concatenate([base, linvel, self.joint_angles(),
-                               self.joint_velocities(),
-                               np.array([1.0 if r_on else 0.0,
-                                         1.0 if l_on else 0.0])])
+        obs = np.concatenate([base, linvel, angvel, self.joint_angles(),
+                              self.joint_velocities(),
+                              np.array([1.0 if r_on else 0.0,
+                                        1.0 if l_on else 0.0])])
+        assert obs.shape == (145,), f"unexpected observation shape: {obs.shape}"
+        return obs
 
     # --- метрики состояния --------------------------------------------------
     def pelvis_height(self) -> float:
         return float(self.data.qpos[2])
 
-    def trunk_tilt_deg(self) -> float:
-        """Угол между осью Z таза и вертикалью (град)."""
+    @staticmethod
+    def _z_axis_tilt_deg(z_axis: np.ndarray) -> float:
+        return float(np.degrees(np.arccos(np.clip(float(z_axis[2]), -1.0, 1.0))))
+
+    def pelvis_tilt_deg(self) -> float:
+        """Наклон таза относительно мировой вертикали (град)."""
         pelvis_adr = self.model.jnt_qposadr[
             mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")]
         qw, qx, qy, qz = self.data.qpos[pelvis_adr + 3:pelvis_adr + 7]
-        # ось Z таза в мировых координатах: R(q) @ (0,0,1)
-        zx = 2 * (qx * qz + qw * qy)
-        zy = 2 * (qy * qz - qw * qx)
-        zz = 1 - 2 * (qx * qx + qy * qy)
-        return float(np.degrees(np.arccos(np.clip(zz, -1, 1))))
+        z_axis = np.array([
+            2 * (qx * qz + qw * qy),
+            2 * (qy * qz - qw * qx),
+            1 - 2 * (qx * qx + qy * qy),
+        ])
+        return self._z_axis_tilt_deg(z_axis)
+
+    def trunk_tilt_deg(self) -> float:
+        """Наклон грудной клетки в мировом пространстве, включая таз и позвоночник."""
+        z_axis = self.data.xmat[self._chest_body_id].reshape(3, 3)[:, 2]
+        return self._z_axis_tilt_deg(z_axis)
 
     def is_fallen(self, height_thresh: float = 0.45, tilt_thresh: float = 60.0) -> bool:
-        return self.pelvis_height() < height_thresh or self.trunk_tilt_deg() > tilt_thresh
+        max_tilt = max(self.pelvis_tilt_deg(), self.trunk_tilt_deg())
+        return self.pelvis_height() < height_thresh or max_tilt > tilt_thresh
 
     def com_height(self) -> float:
         return float(self.data.subtree_com[0][2]) if hasattr(self.data, "subtree_com") \

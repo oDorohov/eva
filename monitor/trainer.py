@@ -41,7 +41,7 @@ import torch  # noqa: E402
 
 from monitor.ctrl import CtrlChannel  # noqa: E402
 from sim.env import EvaBodyEnv  # noqa: E402
-from train.ppo import (ActorCritic, action_to_targets,  # noqa: E402
+from train.ppo import (ACT_DIM, OBS_DIM, ActorCritic, action_to_targets,  # noqa: E402
                        ppo_update)
 from train.pushes import PushDisturber  # noqa: E402
 from train.stages import (STAGE_NAMES, Curriculum,  # noqa: E402
@@ -298,7 +298,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 rec = {"worker": worker_id, "env": j, "ep": ep_ids[j],
                        "reward": round(ep_rew[j], 3),
                        "length": round(t, 3),
-                       "balance_s": round(eps[j].upright_time, 3),
+                       "balance_s": round(eps[j].best_upright_time, 3),
+                       "upright_total_s": round(eps[j].total_upright_time, 3),
                        "falls": falls[j],
                        "success": succ, "stage": stage}
                 if disturbers is not None and disturbers[j].n_pushes:
@@ -659,12 +660,14 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     for _ in range(chunks_per_upd):
                         chunks.append(streams[key].pop(0))
                 big = np.concatenate(chunks, axis=0)
-                buf = {"obs": torch.as_tensor(big[:, :142]).unsqueeze(1),
-                       "acts": torch.as_tensor(big[:, 142:207]).unsqueeze(1),
-                       "logp": torch.as_tensor(big[:, 207]).unsqueeze(1),
-                       "value": torch.as_tensor(big[:, 208]).unsqueeze(1),
-                       "rew": torch.as_tensor(big[:, 209]).unsqueeze(1),
-                       "done": torch.as_tensor(big[:, 210]).unsqueeze(1)}
+                obs_end = OBS_DIM
+                act_end = obs_end + ACT_DIM
+                buf = {"obs": torch.as_tensor(big[:, :obs_end]).unsqueeze(1),
+                       "acts": torch.as_tensor(big[:, obs_end:act_end]).unsqueeze(1),
+                       "logp": torch.as_tensor(big[:, act_end]).unsqueeze(1),
+                       "value": torch.as_tensor(big[:, act_end + 1]).unsqueeze(1),
+                       "rew": torch.as_tensor(big[:, act_end + 2]).unsqueeze(1),
+                       "done": torch.as_tensor(big[:, act_end + 3]).unsqueeze(1)}
                 stats = ppo_update(buf, policy, opt)
                 t2 = time.monotonic()
                 update += 1

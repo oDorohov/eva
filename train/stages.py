@@ -77,7 +77,9 @@ class EpisodeState:
     fallen_prev: bool = False
     height_prev: float = 0.0
     x_prev: float = 0.0
-    upright_time: float = 0.0     # время УСТОЙЧИВОГО стояния (все стадии)
+    upright_time: float = 0.0     # текущая непрерывная серия стояния
+    best_upright_time: float = 0.0  # лучшая непрерывная серия за эпизод
+    total_upright_time: float = 0.0 # суммарное время стояния за эпизод
     start_x: float = 0.0
     start_height: float = 0.0
 
@@ -86,7 +88,8 @@ def _is_standing(env) -> bool:
     """Устойчивое стояние: вертикаль + таз в диапазоне + обе стопы на полу."""
     if env.is_fallen():
         return False
-    if env.trunk_tilt_deg() >= UPRIGHT_TILT:
+    if (env.trunk_tilt_deg() >= UPRIGHT_TILT
+            or env.pelvis_tilt_deg() >= UPRIGHT_TILT):
         return False
     h = env.pelvis_height()
     if not (PELVIS_LO <= h <= PELVIS_HI):
@@ -112,8 +115,14 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS,
     standing = _is_standing(env)
     if standing:
         ep.upright_time += dt
+        ep.total_upright_time += dt
+        ep.best_upright_time = max(ep.best_upright_time, ep.upright_time)
+    else:
+        # Цель стадий — непрерывная стойка: любое нарушение критерия
+        # обнуляет текущую серию, но сохраняет лучший отрезок эпизода.
+        ep.upright_time = 0.0
     r = 0.0
-    tilt = env.trunk_tilt_deg()
+    tilt = max(env.trunk_tilt_deg(), env.pelvis_tilt_deg())
     if standing:
         # Базовый бонус качественного стояния (вертикаль + высота таза +
         # обе стопы): исключает «дрожать и выживать» и «уползти в сидение».
@@ -169,8 +178,8 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS,
 
 
 def episode_success(stage: int, ep: EpisodeState, length_s: float) -> bool:
-    """Успех = устойчивое стояние не меньше целевого времени стадии."""
-    return ep.upright_time >= STAGE_TARGETS[stage]
+    """Успех = хотя бы один непрерывный отрезок стойки целевой длины."""
+    return ep.best_upright_time >= STAGE_TARGETS[stage]
 
 
 @dataclass
