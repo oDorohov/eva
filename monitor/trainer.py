@@ -60,7 +60,7 @@ TARGET_ROWS = 2048    # строк transition'ов на один PPO update
 BATCH_EPISODES = 8    # эпизодов на update в stub-режиме
 EPISODE_MAX_S = {"standing-10": 12.0, "standing-30": 35.0,
                  "standing-60": 70.0}
-POSE_STAGE_NAMES = ("pose-regions-1", "pose-regions-2", "pose-regions-3")
+POSE_STAGE_NAMES = ("pose-start-ideal", "pose-start-perturbed", "pose-start-robust")
 STAGE = 0             # совместимость: начальная стадия
 STAGE_NAMES_T = STAGE_NAMES
 AUTO_SAVE_UPDATES = 500
@@ -342,7 +342,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                             time.monotonic(), r, env_stages[j], SRC_TRAIN,
                             ep_ids[j])
             if done:
-                succ = (goal_eps[j].hold_s >= 0.5
+                succ = (goal_eps[j].best_hold_s >= 0.5
                         if policy_mode == "ppo"
                         else episode_success(env_stages[j], eps[j], t))
                 if os.environ.get("EVA_WDBG"):
@@ -352,7 +352,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                        "reward": round(ep_rew[j], 3),
                        "length": round(t, 3),
                        "balance_s": round(
-                           goal_eps[j].hold_s if policy_mode == "ppo"
+                           goal_eps[j].best_hold_s if policy_mode == "ppo"
                            else eps[j].best_upright_time, 3),
                        "upright_total_s": round(eps[j].total_upright_time, 3),
                        "falls": falls[j],
@@ -362,7 +362,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         "goal_family": goal_families[j],
                         "pose_error": round(float(pose_info.get("pose_error", 0.0)), 4),
                         "pose_potential": round(float(pose_info.get("pose_potential", 0.0)), 4),
-                        "goal_hold_s": round(float(goal_eps[j].hold_s), 3),
+                        "goal_hold_s": round(float(goal_eps[j].best_hold_s), 3),
+                        "goal_current_hold_s": round(float(goal_eps[j].hold_s), 3),
                     })
                 if disturbers is not None and disturbers[j].n_pushes:
                     d = disturbers[j]
