@@ -117,7 +117,7 @@ def _load_weights_npz(path):
 
 def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 rollout_q=None, policy_mode="ppo", gate_steps=4096,
-                pushes=False):
+                pushes=False, n_workers=1):
     from monitor.bus import FrameBus, SRC_TRAIN
     torch.set_num_threads(1)   # spin-wait пула torch душит гибридные
                                # ядра i9: шаг среды падал в ~6 раз
@@ -522,7 +522,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     workers = [Process(target=_run_worker,
                        args=(i, n_envs, seed0, wcmds[i], ep_q, bus_name,
                              run_dir, rollout_q, policy_mode,
-                             chunks_per_upd * ROLL_T, pushes),
+                             chunks_per_upd * ROLL_T, pushes, n_workers),
                        daemon=True) for i in range(n_workers)]
     for w in workers:
         w.start()
