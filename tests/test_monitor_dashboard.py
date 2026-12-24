@@ -42,7 +42,9 @@ def main():
                             "updates_per_s": 0.1, "ppo_approx_kl": 0.012,
                             "ppo_clip_fraction": 0.18,
                             "ppo_epochs_completed": 2,
-                            "ppo_early_stopped": True}) + "\n")
+                            "ppo_early_stopped": True,
+                            "ppo_kl_limited": True,
+                            "ppo_actor_learning_rate": 0.00005}) + "\n")
         f.write(json.dumps({"type": "event", "ts": 4.0,
                             "msg": "pause (dashboard)"}) + "\n")
     print("1. Агрегация")
@@ -63,7 +65,9 @@ def main():
     check("snapshot: exact policy KL and PPO guard metrics present",
           snapshot["latest"]["policy_kl"] == 0.012
           and snapshot["latest"]["epochs_completed"] == 2
-          and snapshot["latest"]["early_stopped"] is True)
+          and snapshot["latest"]["early_stopped"] is True
+          and snapshot["latest"]["kl_limited"] is True
+          and snapshot["latest"]["actor_learning_rate"] == 0.00005)
     print("2. HTTP-сервер")
     q = CtrlChannel.create()
     srv = serve(tmp, q, 8799)
