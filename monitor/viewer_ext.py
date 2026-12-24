@@ -52,13 +52,16 @@ def apply_frame(bus: FrameBus, model, data) -> tuple[dict | None, bool]:
 
 class ExternalViewer:
     def __init__(self, xml: str, bus_train: FrameBus,
-                 bus_demo: FrameBus | None):
+                 bus_demo: FrameBus | None,
+                 initial_source: str = SRC_TRAIN):
         self.model = mujoco.MjModel.from_xml_path(xml)
         self.data = mujoco.MjData(self.model)
         self.buses = {SRC_TRAIN: bus_train}
         if bus_demo is not None:
             self.buses[SRC_DEMO] = bus_demo
-        self.source = SRC_TRAIN
+        if initial_source not in self.buses:
+            raise ValueError(f"Источник {initial_source!r} недоступен")
+        self.source = initial_source
         self.overlay = True
         self.fps = 0.0
         self._last_rec: dict | None = None
@@ -113,11 +116,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bus", required=True)
     ap.add_argument("--demo-bus", default=None)
+    ap.add_argument("--source", choices=("train", "demo"), default="train",
+                    help="источник кадров при открытии окна")
     ap.add_argument("--xml", default=DEFAULT_XML)
     a = ap.parse_args()
     app = ExternalViewer(a.xml, FrameBus(name=a.bus, create=False),
                          FrameBus(name=a.demo_bus, create=False)
-                         if a.demo_bus else None)
+                         if a.demo_bus else None,
+                         initial_source=(SRC_DEMO if a.source == "demo"
+                                         else SRC_TRAIN))
     with mujoco.viewer.launch_passive(app.model, app.data,
                                      key_callback=app.on_key) as viewer:
         viewer.cam.distance = 3.2
