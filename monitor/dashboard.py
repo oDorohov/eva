@@ -81,11 +81,14 @@ def _points_summary(episodes, window: int = 40):
     if len(rewards) >= window * 2:
         delta = ((sum(rewards[-window:])
                   - sum(rewards[-2 * window:-window])) / window)
-        status = ("improving" if delta >= 0.5
-                  else "declining" if delta <= -0.5 else "plateau")
+        status = ("improving" if delta >= 1.0
+                  else "declining" if delta <= -1.0 else "plateau")
     elif len(rewards) >= window:
         status = "insufficient_history"
+    prev_mean = (round(sum(rewards[-2 * window:-window]) / window, 2)
+                 if len(rewards) >= window * 2 else None)
     return {"total_points": round(total, 1),
+            "prev_window_mean": prev_mean,
             "recent20_points": round(recent20, 1),
             "recent20_mean": (round(recent20 / min(20, len(rewards)), 2)
                               if rewards else None),
@@ -312,7 +315,7 @@ PAGE = """<!doctype html>
    <div class="desc">Доля эпизодов с терминальным падением (−8 после окна восстановления 0.4 с). Должна снижаться.</div>
    <canvas id="c7"></canvas></div>
   <div class="card" id="progresscard"><h3>Очки — заработано наградой</h3>
-   <div class="desc">Сколько очков она реально набрала: сумма наград за все эпизоды прогона — прогресс к цели, равновесие, удержание, вехи — минус штрафы за лежание и падения. Очки растут — учится; падают — закрепляет плохие схемы.</div>
+   <div class="desc">Сколько очков она реально набрала: сумма наград за все эпизоды прогона — прогресс к цели, равновесие, удержание, вехи — минус штрафы за лежание и падения. Число может быть отрицательным — это нормально, пока каждый эпизод для неё в минусе (падения и лежание дороже, чем заработок). Цвет показывает не знак числа, а ТРЕНД: 🟢 она начинает зарабатывать за эпизод больше, чем раньше; 🔴 меньше.</div>
    <div id="progressstatus" style="font-size:22px;color:#7fd1ae;font-weight:700;margin:4px 0">—</div>
    <div id="progresscomponents" class="desc">—</div>
    <canvas id="c15"></canvas></div>
@@ -451,7 +454,7 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  const p=d.points||{};
  const labels={improving:"🟢 очки растут — она учится",declining:"🔴 очки падают — закрепляет плохое",plateau:"🟡 плато по очкам",collecting_data:"Сбор данных",insufficient_history:"Недостаточно истории"};
  document.getElementById("progressstatus").textContent=(p.total_points==null?"—":Number(p.total_points).toLocaleString("ru-RU"))+" очков";
-  document.getElementById("progresscomponents").textContent=(labels[p.status]||p.status)+(p.recent20_mean==null?"":" · последние 20 эпизодов: "+p.recent20_points+" очк. (в среднем "+p.recent20_mean+" за эпизод)");
+  document.getElementById("progresscomponents").textContent=(labels[p.status]||p.status)+(p.recent20_mean==null?"":" · последние 20 эпизодов: в среднем "+p.recent20_mean+" очк./эпизод · предыдущие 40: "+(p.prev_window_mean==null?"—":p.prev_window_mean)+" очк./эпизод");
  const ps=p.series||[];
   if(ps.length){const mn=Math.min(...ps),mx=Math.max(...ps);
    draw(document.getElementById("c15"),ps,"#7fd1ae",false,mn===mx?mn-1:mn,mx===mn?mx+1:mx);}
