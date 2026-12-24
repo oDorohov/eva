@@ -1,8 +1,9 @@
 """Procedural pose goals and task reward for EVA's whole-body policy.
 
-The first goal curriculum focuses on reachable partial/full-body poses around
-a stable upright base. It is intentionally not a collection of baked
-animations: each episode samples joint targets, masks and a physical hold goal.
+The first goal curriculum samples conservative, bounded joint targets around
+a stable upright base. It is not a collection of baked animations. Dynamic
+reachability is learned through MuJoCo rollouts; a separate offline
+configuration-feasibility filter is not implemented yet.
 """
 from __future__ import annotations
 
