@@ -28,8 +28,8 @@ import numpy as np
 
 from sim.env import JOINT_NAMES
 
-STAGE_NAMES = ("standing-10", "standing-30", "standing-60")
-STAGE_TARGETS = (10.0, 30.0, 60.0)   # время устойчивого стояния, с
+STAGE_NAMES = ("pose-regions-1", "pose-regions-2", "pose-regions-3")
+STAGE_TARGETS = (0.5, 0.5, 0.5)   # непрерывное удержание целевой позы, с
 FPS = 120
 FALL_PENALTY = -5.0
 WINDOW = 20          # окно эпизодов для решения о переходе
