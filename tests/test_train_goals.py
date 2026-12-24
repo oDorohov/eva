@@ -151,3 +151,47 @@ def test_pose_match_without_observable_support_is_not_marked_stable():
     assert not info["stable"]
     assert info["stability_score"] == 0.0
 
+
+def test_support_state_uses_real_contacts_and_com_motion():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    env.set_targets(np.zeros(len(JOINT_NAMES)))
+    env.step(24)
+
+    support = env.support_state()
+    assert support["contact_count"] > 0
+    assert "feet" in support["categories"] or "legs" in support["categories"]
+    assert np.isfinite(support["support_margin"])
+    assert np.isfinite(support["dynamic_margin"])
+    assert support["com_velocity_xy"].shape == (2,)
+    assert support["capture_point"].shape == (2,)
+
+
+def test_support_hull_reports_torso_contacts_when_present():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    env.data.qpos[qadr + 2] = 0.10
+    env.data.qpos[qadr + 3:qadr + 7] = [0.70710678, 0.0, 0.70710678, 0.0]
+    mujoco.mj_forward(env.model, env.data)
+    env.step(24)
+
+    support = env.support_state()
+    assert "torso" in support["categories"]
+
+
+def test_transition_oriented_goal_is_not_failed_by_low_pelvis_or_tilt():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    env.data.qpos[qadr + 2] = 0.08
+    env.data.qpos[qadr + 3:qadr + 7] = [0.70710678, 0.0, 0.70710678, 0.0]
+    mujoco.mj_forward(env.model, env.data)
+
+    assert not env.is_fallen_for_goal(
+        (0.70710678, 0.0, 0.70710678, 0.0), 0.12)
+
