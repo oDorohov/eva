@@ -41,8 +41,8 @@ import torch  # noqa: E402
 
 from monitor.ctrl import CtrlChannel  # noqa: E402
 from sim.env import EvaBodyEnv  # noqa: E402
-from train.ppo import (ACT_DIM, OBS_DIM, ActorCritic, action_to_targets,  # noqa: E402
-                       ppo_update)
+from train.ppo import (ACT_DIM, OBS_DIM, ActorCritic, PPOCfg,  # noqa: E402
+                       action_to_targets, ppo_update)
 from train.pushes import PushDisturber  # noqa: E402
 from train.stages import (STAGE_NAMES, Curriculum,  # noqa: E402
                           episode_success, initial_pose, step_reward)
@@ -359,7 +359,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 # чанк. На terminal transition bootstrap будет замаскирован
                 # done; на обычной границе он необходим для GAE.
                 last_value = policy.value_of(env.observation())
-                rollout_q.put((worker_id, j, arr, last_value))
+                rollout_q.put((worker_id, j, policy_version, arr, last_value))
                 buf[j] = []
             # Синхронный on-policy barrier: после полного набора чанков
             # каждая среда останавливается до публикации следующей версии.
@@ -438,7 +438,8 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     # глобальный torch RNG нового процесса не сеялся, и инициализация
     # trunk'а differed'ась между процессами (инвариант T1 ломался на v1).
     torch.manual_seed(seed0 * 7919 + 17)
-    policy = ActorCritic()
+    ppo_cfg = PPOCfg()
+    policy = ActorCritic(init_log_std=ppo_cfg.init_log_std)
     torch.set_num_threads(1)
     opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
     if warm_start:
@@ -631,7 +632,8 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
             t_last = t0
             while True:
                 try:
-                    wid, j, arr, last_value = rollout_q.get(timeout=0.5)
+                    wid, j, rollout_version, arr, last_value = rollout_q.get(
+                        timeout=0.5)
                 except Exception:
                     drain()          # mailbox проверяется и во время
                     drain_episodes()  # набора rollouts: пауза <= 0.5 с
@@ -653,6 +655,12 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                 if os.environ.get("EVA_WDBG"):
                     print(f"trainer: chunk w{wid}e{j} "
                           f"t={t_last:.2f}", flush=True)
+                if rollout_version != update:
+                    log_rec({"type": "event", "ts": time.time(),
+                             "msg": f"ERROR: stale rollout from w{wid}e{j}; "
+                                    f"got policy v{rollout_version}, "
+                                    f"expected v{update}"})
+                    raise StopIteration
                 streams[(wid, j)].append((arr, float(last_value)))
                 drain_episodes()   # ep_q дренируется на каждом чанке:
                                    # pipe эпизодов иначе забивается и
@@ -693,7 +701,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     "last_value": torch.as_tensor(
                         np.asarray(last_values, dtype=np.float32)),
                 }
-                stats = ppo_update(buf, policy, opt)
+                stats = ppo_update(buf, policy, opt, ppo_cfg)
                 t2 = time.monotonic()
                 update += 1
                 broadcast_weights()
@@ -718,6 +726,10 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                          if recent else 0,
                          "stage": curriculum.stage,
                          "ppo_vf": round(stats.get("vf", 0.0), 4),
+                         "ppo_initial_approx_kl": round(
+                             stats.get("initial_approx_kl", 0.0), 7),
+                         "ppo_initial_ratio_mean": round(
+                             stats.get("initial_ratio_mean", 1.0), 6),
                          "ppo_approx_kl": round(stats.get("approx_kl", 0.0), 6),
                          "ppo_clip_fraction": round(
                              stats.get("clip_fraction", 0.0), 4),
