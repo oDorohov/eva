@@ -147,10 +147,16 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
 
     # Stability is goal-relative: upright standing, a seated pose, or a
     # future supported pose can all be stable when root/contact targets match.
-    stable = (not fallen and root_angle < 0.18
+    # A pose match alone does not prove physical support. Until the
+    # environment exposes contacts for every possible support surface
+    # (including torso/back), only score stability when this goal requests
+    # at least one support channel that the current model can observe.
+    support_observable = bool(np.any(episode.goal[CONTACT_TARGET] > 0.5))
+    stable = (support_observable and not fallen and root_angle < 0.18
               and height_error < 0.18 and contact_error < 0.20)
-    stability_score = float(np.exp(-3.0 * (root_angle + height_error
-                                           + contact_error)))
+    stability_score = (float(np.exp(-3.0 * (root_angle + height_error
+                                            + contact_error)))
+                       if support_observable else 0.0)
 
     if fallen:
         episode.hold_s = 0.0
@@ -189,6 +195,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "hold_s": episode.hold_s,
         "best_hold_s": episode.best_hold_s,
         "stable": bool(stable),
+        "support_observable": support_observable,
         "stability_score": stability_score,
         "success": episode.best_hold_s >= 0.5,
         "fallen": fallen,
