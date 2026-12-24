@@ -145,18 +145,24 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     reached = (joint_error < 0.09 and root_angle < 0.12
                and height_error < 0.12 and contact_error < 0.15)
 
-    # Stability is goal-relative: upright standing, a seated pose, or a
-    # future supported pose can all be stable when root/contact targets match.
-    # A pose match alone does not prove physical support. Until the
-    # environment exposes contacts for every possible support surface
-    # (including torso/back), only score stability when this goal requests
-    # at least one support channel that the current model can observe.
-    support_observable = bool(np.any(episode.goal[CONTACT_TARGET] > 0.5))
-    stable = (support_observable and not fallen and root_angle < 0.18
-              and height_error < 0.18 and contact_error < 0.20)
-    stability_score = (float(np.exp(-3.0 * (root_angle + height_error
-                                            + contact_error)))
-                       if support_observable else 0.0)
+    # Physical support comes from actual MuJoCo contacts, not the goal
+    # vector. The support hull includes torso/back and limbs; the capture
+    # point accounts for horizontal COM velocity.
+    support = env.support_state()
+    support_observable = support["contact_count"] > 0
+    dynamic_margin = support["dynamic_margin"]
+    if support_observable and np.isfinite(dynamic_margin):
+        dynamic_support_score = float(
+            1.0 / (1.0 + np.exp(-np.clip(dynamic_margin / 0.04, -30.0, 30.0))))
+    else:
+        dynamic_support_score = 0.0
+    stable = (support_observable and not fallen
+              and dynamic_margin >= 0.015
+              and root_angle < 0.18 and height_error < 0.18
+              and contact_error < 0.20)
+    pose_quality = float(np.exp(-3.0 * (
+        root_angle + height_error + contact_error)))
+    stability_score = pose_quality * dynamic_support_score
 
     if fallen:
         episode.hold_s = 0.0
@@ -196,6 +202,11 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "best_hold_s": episode.best_hold_s,
         "stable": bool(stable),
         "support_observable": support_observable,
+        "support_contact_count": int(support["contact_count"]),
+        "support_categories": list(support["categories"]),
+        "support_margin_m": float(support["support_margin"]),
+        "dynamic_margin_m": float(dynamic_margin),
+        "com_speed_m_s": float(np.linalg.norm(support["com_velocity_xy"])),
         "stability_score": stability_score,
         "success": episode.best_hold_s >= 0.5,
         "fallen": fallen,
