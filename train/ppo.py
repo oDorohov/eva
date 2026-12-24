@@ -13,12 +13,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-OBS_DIM = 173
+OBS_DIM = 182
 ACT_DIM = 65
 GOAL_DIM = 142  # joint target/mask + root quat/height/weight + 6 contact targets
 HISTORY_LEN = 8
 HISTORY_FRAME_DIM = OBS_DIM + ACT_DIM
-ARCHITECTURE_VERSION = "goal-conditioned-tcn-v2"
+ARCHITECTURE_VERSION = "goal-conditioned-tcn-v3"
 
 
 @dataclass

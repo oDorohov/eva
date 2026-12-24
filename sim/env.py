@@ -7,7 +7,8 @@
 - Действие среды = целевые углы 65 шарниров (рад) — тот же формат,
   который в Этапе 3 выдаёт политика, а в Этапе 4 — Behavior Engine.
 - Наблюдение = база и скорости + суставы + контакты стоп/кистей/ног
-  + локальная гравитация и положения опорных точек/центра масс (173 значения).
+  + локальная гравитация и положения опорных точек/центра масс
+  + блок динамического равновесия (182 значения).
 - Частота физики 120 Гц задаётся в MJCF (docs § 3.4).
 """
 from __future__ import annotations
@@ -365,6 +366,16 @@ class EvaBodyEnv:
         else:
             support_plane_z = 0.0
             points_xy = np.empty((0, 2), dtype=float)
+        contact_count = len(points_xy)
+        support_fallback = False
+        if contact_count == 0:
+            # No near-vertical contact (flight phase, tiptoe tilt, lying on
+            # a non-supporting surface). Estimate the support region from
+            # the kinematic foot positions instead of returning an empty
+            # hull: dynamic_margin stays finite, so the balance signal
+            # degrades gracefully rather than collapsing to -inf/zero.
+            points_xy = np.array([self.foot_xy("r"), self.foot_xy("l")])
+            support_fallback = True
         hull = self._convex_hull_2d(points_xy)
         com_xy = com[:2].copy()
         height = max(float(com[2] - support_plane_z), 0.05)
@@ -372,7 +383,7 @@ class EvaBodyEnv:
         support_margin = self._support_polygon_margin(com_xy, hull)
         dynamic_margin = self._support_polygon_margin(capture_point, hull)
         return {
-            "contact_count": len(points_xy),
+            "contact_count": contact_count,
             "surface_contact_count": surface_contact_count,
             "categories": tuple(sorted(surface_categories)),
             "support_categories": tuple(sorted(support_categories)),
@@ -384,7 +395,8 @@ class EvaBodyEnv:
             "capture_point": capture_point,
             "support_margin": float(support_margin),
             "dynamic_margin": float(dynamic_margin),
-            "supported": bool(len(points_xy) > 0),
+            "supported": bool(contact_count > 0),
+            "support_fallback": support_fallback,
         }
 
     def _root_pose(self):
@@ -440,11 +452,15 @@ class EvaBodyEnv:
         return out
 
     def observation(self) -> np.ndarray:
-        """Наблюдение (173) для стояния, баланса и будущего stand-up.
+        """Наблюдение (182) для динамического равновесия и позы.
 
         Содержит базовое состояние и суставы, шесть сигналов контакта
         (стопы, кисти, бедро/голень), локальную гравитацию, координаты
-        стоп/ладоней/коленей и COM относительно таза.
+        стоп/ладоней/коленей и COM относительно таза, а также блок
+        динамического равновесия в конце: скорость COM (XY), capture point
+        относительно таза, динамический запас (clip ±0.5 м), флаги
+        наблюдаемости опоры и её fallback-оценки, нормированное отклонение
+        capture point от области опоры.
         """
         root_id = mujoco.mj_name2id(
             self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
@@ -470,6 +486,37 @@ class EvaBodyEnv:
             for s in ("r", "l")])
         com_position = self._relative_to_root(self.data.subtree_com[0])
 
+        # Dynamic-balance block for the goal-conditioned motor policy.
+        # Appended at the end so every pre-existing observation index is
+        # preserved: COM velocity XY, capture point relative to the pelvis,
+        # clipped dynamic margin, support observability/fallback flags and
+        # the capture point offset from the support region, normalized by
+        # the hull extent.
+        support = self.support_state()
+        com_velocity_xy = support["com_velocity"][:2].copy()
+        capture_point = np.asarray(support["capture_point"], dtype=float)
+        root_xy = np.asarray(self.data.qpos[qpos_adr:qpos_adr + 2],
+                             dtype=float)
+        capture_point_rel = capture_point - root_xy
+        dynamic_margin = float(np.clip(support["dynamic_margin"], -0.5, 0.5))
+        support_observable = float(bool(support["contact_count"] > 0))
+        support_fallback = float(bool(support["support_fallback"]))
+        hull = np.asarray(support["hull"], dtype=float)
+        if len(hull) > 0:
+            centroid = hull.mean(axis=0)
+            extent = max(float(np.max(np.linalg.norm(
+                hull - centroid, axis=1))), 0.08)
+        else:
+            centroid = root_xy
+            extent = 0.08
+        capture_offset = np.clip((capture_point - centroid) / extent,
+                                 -3.0, 3.0)
+        balance_features = np.concatenate([
+            com_velocity_xy, capture_point_rel,
+            np.array([dynamic_margin, support_observable, support_fallback]),
+            capture_offset,
+        ])
+
         contacts = np.array([
             *foot_contacts, *hand_contacts, *leg_contacts], dtype=float)
         obs = np.concatenate([
@@ -478,8 +525,9 @@ class EvaBodyEnv:
             np.asarray(foot_contacts, dtype=float),
             gravity_local, foot_positions, palm_positions,
             knee_positions, com_position, contacts[2:],
+            balance_features,
         ])
-        assert obs.shape == (173,), f"unexpected observation shape: {obs.shape}"
+        assert obs.shape == (182,), f"unexpected observation shape: {obs.shape}"
         return obs
 
     # --- метрики состояния --------------------------------------------------
