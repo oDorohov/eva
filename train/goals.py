@@ -144,14 +144,11 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     reached = (joint_error < 0.09 and root_angle < 0.12
                and height_error < 0.12 and contact_error < 0.15)
 
-    if fallen:
-        episode.hold_s = 0.0
-        reward = -8.0
-    else:
+    # Stability is goal-relative: upright standing, a seated pose, or a\n    # future supported pose can all be stable when root/contact targets match.\n    stable = (not fallen and root_angle < 0.18\n              and height_error < 0.18 and contact_error < 0.20)\n    stability_score = float(np.exp(-3.0 * (root_angle + height_error\n                                           + contact_error)))\n\n    if fallen:\n        episode.hold_s = 0.0\n        reward = -8.0\n    else:
         # Potential-difference shaping rewards actual movement toward the
         # requested pose and penalizes moving away from it.
         reward = 4.0 * (potential - episode.previous_potential)
-        reward += 0.05 * dt  # small alive term; not a substitute for skill
+        reward += 0.05 * dt  # small alive term; not a substitute for skill\n        # A deliberately small, task-relative stability signal. It rewards\n        # controlled support without imposing a permanently upright posture.\n        reward += 0.10 * stability_score * dt
         reward -= 0.015 * float(
             np.mean(np.abs(env.joint_velocities()))) * dt
         if reached:
@@ -176,7 +173,6 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "contact_error": float(contact_error),
         "pose_potential": potential,
         "hold_s": episode.hold_s,
-        "best_hold_s": episode.best_hold_s,
-        "success": episode.best_hold_s >= 0.5,
+        "best_hold_s": episode.best_hold_s,\n        "stable": bool(stable),\n        "stability_score": stability_score,\n        "success": episode.best_hold_s >= 0.5,
         "fallen": fallen,
     }
