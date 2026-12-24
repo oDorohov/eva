@@ -1,0 +1,54 @@
+"""Tests for procedural goal-conditioned whole-body tasks."""
+import sys
+
+sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
+
+import mujoco
+import numpy as np
+
+from sim.env import EvaBodyEnv
+from train.ppo import GOAL_DIM
+from train.goals import (
+    CONTACT_TARGET, JOINT_MASK, JOINT_TARGET, ROOT_HEIGHT, ROOT_QUAT,
+    ROOT_WEIGHT, _angles_to_normalized, _goal_errors, pose_step_reward,
+    sample_pose_goal, start_pose_episode,
+)
+
+
+def test_sampled_goal_contract_and_does_not_mutate_physics():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    before = env.data.qpos.copy()
+    goal, family = sample_pose_goal(env, np.random.default_rng(42), 0)
+    assert goal.shape == (GOAL_DIM,)
+    assert np.isfinite(goal).all()
+    assert family in {"arms", "hands", "legs", "torso"}
+    assert 0 < float(goal[JOINT_MASK].sum()) <= 65
+    assert np.all(np.abs(goal[JOINT_TARGET]) <= 0.32)
+    assert np.array_equal(goal[CONTACT_TARGET], [1, 1, 0, 0, 0, 0])
+    _goal_errors(env, goal)
+    assert np.array_equal(env.data.qpos, before)
+
+
+def test_goal_success_requires_holding_pose_and_contacts():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_TARGET] = _angles_to_normalized(
+        env.joint_angles(), env.joint_lo, env.joint_hi)
+    goal[JOINT_MASK] = 1.0
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    goal[ROOT_QUAT] = env.data.qpos[qadr + 3:qadr + 7]
+    goal[ROOT_HEIGHT] = env.pelvis_height()
+    goal[ROOT_WEIGHT] = 0.18
+    goal[CONTACT_TARGET] = (
+        *env.feet_on_floor(), *env.hand_on_floor(),
+        *env.leg_support_on_floor())
+    episode = start_pose_episode(env, goal, "all")
+    for _ in range(60):
+        _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert info["success"]
+    assert info["hold_s"] >= 0.5
+    assert info["pose_error"] < 1e-6
