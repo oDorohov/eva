@@ -87,6 +87,18 @@ def gae(rewards, values, dones, gamma, lam):
     return adv
 
 
+def gae_targets(rewards, values, dones, gamma, lam):
+    """Вернуть нормализованные преимущества Actor и исходные returns Critic.
+
+    Returns вычисляются ДО нормализации advantages: Value Head должен
+    обучаться на реальной шкале discounted returns, а не на z-score.
+    """
+    raw_adv = gae(rewards, values, dones, gamma, lam)
+    returns = raw_adv + values
+    advantages = (raw_adv - raw_adv.mean()) / (raw_adv.std() + 1e-8)
+    return advantages, returns
+
+
 def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
                cfg: PPOCfg = PPOCfg()):
     """Один PPO-апдейт по буферу; возвращает статистику лоссов."""
@@ -94,9 +106,8 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
     acts = buf["acts"]
     old_lp = buf["logp"]
     old_val = buf["value"]
-    adv = gae(buf["rew"], old_val, buf["done"], cfg.gamma, cfg.lam)
-    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
-    ret = adv + old_val
+    adv, ret = gae_targets(buf["rew"], old_val, buf["done"],
+                           cfg.gamma, cfg.lam)
     stats = {}
     for _ in range(cfg.epochs):
         d, val = policy.dist(obs)
