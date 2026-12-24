@@ -202,6 +202,10 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
         initial_ratio = initial_logratio.clamp(-20.0, 20.0).exp()
         initial_approx_kl = ((initial_ratio - 1.0) - initial_logratio).mean()
         initial_ratio_mean = initial_ratio.mean()
+        # tanh is bijective on the action support, so KL between the
+        # squashed policies equals KL between their base Normal policies.
+        old_policy_dist = torch.distributions.Normal(
+            initial_dist.loc.detach(), initial_dist.scale.detach())
     stats = {}
     epochs_completed = 0
     early_stopped = False
@@ -225,12 +229,12 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
         # implementation reported pre-step KL and could not stop an
         # update that had already moved too far.
         with torch.no_grad():
-            updated_dist, updated_value = policy.dist(obs, goal, history)
+            updated_dist, _ = policy.dist(obs, goal, history)
             updated_lp = policy.squashed_log_prob(updated_dist, acts)
             updated_logratio = updated_lp - old_lp
             updated_ratio = updated_logratio.clamp(-20.0, 20.0).exp()
-            approx_kl = ((updated_ratio - 1.0)
-                         - updated_logratio).mean()
+            approx_kl = torch.distributions.kl_divergence(
+                old_policy_dist, updated_dist).sum(-1).mean()
             clip_fraction = ((updated_ratio - 1.0).abs()
                              > cfg.clip).float().mean()
             stats = {
