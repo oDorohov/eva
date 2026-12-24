@@ -39,7 +39,10 @@ def main():
         f.write(json.dumps({"type": "update", "ts": 3.0, "update": 1,
                             "reward_mean20": -0.6, "success_rate20": 0.4,
                             "balance_mean20": 0.6, "falls_sum20": 2,
-                            "updates_per_s": 0.1}) + "\n")
+                            "updates_per_s": 0.1, "ppo_approx_kl": 0.012,
+                            "ppo_clip_fraction": 0.18,
+                            "ppo_epochs_completed": 2,
+                            "ppo_early_stopped": True}) + "\n")
         f.write(json.dumps({"type": "event", "ts": 4.0,
                             "msg": "pause (dashboard)"}) + "\n")
     print("1. Агрегация")
@@ -57,6 +60,10 @@ def main():
           str(snapshot["recent_episode_summary"]))
     check("snapshot: invalid upright metric is not reported",
           "upright_total_s_max" not in snapshot["recent_episode_summary"])
+    check("snapshot: exact policy KL and PPO guard metrics present",
+          snapshot["latest"]["policy_kl"] == 0.012
+          and snapshot["latest"]["epochs_completed"] == 2
+          and snapshot["latest"]["early_stopped"] is True)
     print("2. HTTP-сервер")
     q = CtrlChannel.create()
     srv = serve(tmp, q, 8799)
