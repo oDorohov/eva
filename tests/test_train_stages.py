@@ -193,7 +193,7 @@ def test_recovery_shaping():
     check("recovery: увеличение наклона даёт отрицательный shaping",
           loss < 0.0, f"loss={loss:.4f}")
     check("recovery: shaping равен разности потенциалов с заданным масштабом",
-          abs(gain - RECOVERY_POTENTIAL_SCALE * (10.0 / 45.0) * 0.40) < 1e-8)
+          abs(gain - RECOVERY_POTENTIAL_SCALE * (10.0 / 45.0) * 0.65) < 1e-8)
 
 
 def test_success():
