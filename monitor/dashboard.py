@@ -124,8 +124,8 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  draw(document.getElementById('c2'),roll(e=>e.success?1:0),'#7fa8d1',false,0,1);
  draw(document.getElementById('c3'),eps.map(e=>e.goal_hold_s??e.balance_s??0),'#d1c07f',false,0,10);
  bars(document.getElementById('c4'),d.updates.slice(-40).map(u=>u.falls_sum20));
- draw(document.getElementById('c5'),eps.map(e=>e.pose_potential_mean??0),'#7fd1ae',false,0,1);
- draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??0),'#d18c7f',false,0,2);
+ draw(document.getElementById('c5'),eps.map(e=>e.pose_potential_mean??e.pose_potential??e.pose_potential_final??0),'#7fd1ae',false,0,1);
+ draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??e.pose_error??e.pose_error_final??0),'#d18c7f',false,0,2);
  draw(document.getElementById('c7'),roll(e=>e.falls>0?1:0),'#d18c7f',false,0,1);
  draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
  draw(document.getElementById('c10'),d.updates.slice(-400).map(u=>u.ppo_clip_fraction??0),'#d1c07f',false,0,1);
