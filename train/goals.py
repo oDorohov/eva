@@ -66,7 +66,9 @@ def sample_pose_goal(env, rng: np.random.Generator,
     goal[JOINT_MASK] = mask
     goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
     goal[ROOT_HEIGHT] = 0.83
-    goal[ROOT_WEIGHT] = 0.18
+    # Root pose and support are first-class parts of the task, not weak
+    # side constraints. Future sitting/lying goals can change these targets.
+    goal[ROOT_WEIGHT] = 0.75
     # First curriculum keeps a standing support base while allowing the
     # upper/lower body pose to vary. Later goal families can request other
     # contact combinations (kneeling, sitting, hand support).
@@ -103,7 +105,7 @@ def _potential(errors, root_weight: float) -> float:
     joint_error, root_angle, height_error, contact_error = errors
     combined = (joint_error
                 + root_weight * (0.5 * root_angle + 0.5 * height_error)
-                + 0.25 * contact_error)
+                + 0.5 * contact_error)
     return float(np.exp(-4.0 * combined))
 
 
@@ -115,6 +117,7 @@ class PoseEpisode:
     hold_s: float = 0.0
     best_hold_s: float = 0.0
     best_potential: float = 0.0
+    success_awarded: bool = False
     steps: int = 0
 
 
@@ -127,30 +130,51 @@ def start_pose_episode(env, goal: np.ndarray, family: str) -> PoseEpisode:
 
 
 def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
-    """Reward goal progress, physical stability and actually holding the pose."""
+    """Reward reaching and holding a task-relative whole-body pose.
+
+    Per-step terms are scaled by dt: the reward no longer grows merely
+    because an episode survives for more 120 Hz simulation frames.
+    Progress shaping is bounded by the potential range, while falling is
+    an explicit terminal failure with a cost larger than ordinary progress.
+    """
     errors = _goal_errors(env, episode.goal)
     potential = _potential(errors, float(episode.goal[ROOT_WEIGHT]))
+    joint_error, root_angle, height_error, contact_error = errors
     fallen = env.is_fallen()
+    reached = (joint_error < 0.09 and root_angle < 0.12
+               and height_error < 0.12 and contact_error < 0.15)
+
     if fallen:
         episode.hold_s = 0.0
-        reward = -5.0
+        reward = -8.0
     else:
-        reward = 0.25 * potential
-        reward += 8.0 * (potential - episode.previous_potential)
-        reward -= 0.002 * float(np.mean(np.abs(env.joint_velocities())))
-        joint_error, root_angle, height_error, contact_error = errors
-        reached = (joint_error < 0.09 and root_angle < 0.12
-                   and height_error < 0.12 and contact_error < 0.15)
-        episode.hold_s = episode.hold_s + dt if reached else 0.0
+        # Potential-difference shaping rewards actual movement toward the
+        # requested pose and penalizes moving away from it.
+        reward = 4.0 * (potential - episode.previous_potential)
+        reward += 0.05 * dt  # small alive term; not a substitute for skill
+        reward -= 0.015 * float(
+            np.mean(np.abs(env.joint_velocities()))) * dt
+        if reached:
+            episode.hold_s += dt
+            reward += 1.5 * dt  # explicit reward for maintaining the pose
+        else:
+            episode.hold_s = 0.0
         episode.best_hold_s = max(episode.best_hold_s, episode.hold_s)
+        if episode.hold_s >= 0.5 and not episode.success_awarded:
+            reward += 2.5
+            episode.success_awarded = True
+
     episode.previous_potential = potential
     episode.best_potential = max(episode.best_potential, potential)
     episode.steps += 1
     return float(reward), {
         "pose_error": float(errors[0] + float(episode.goal[ROOT_WEIGHT])
-                             * (errors[1] + errors[2]) + errors[3]),
+                             * (errors[1] + errors[2]) + 0.5 * errors[3]),
+        "joint_error": float(joint_error),
+        "root_angle_error": float(root_angle),
+        "root_height_error": float(height_error),
+        "contact_error": float(contact_error),
         "pose_potential": potential,
-        "contact_error": float(errors[3]),
         "hold_s": episode.hold_s,
         "best_hold_s": episode.best_hold_s,
         "success": episode.best_hold_s >= 0.5,
