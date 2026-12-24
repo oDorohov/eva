@@ -18,7 +18,7 @@ ACT_DIM = 65
 GOAL_DIM = 142  # joint target/mask + root quat/height/weight + 6 contact targets
 HISTORY_LEN = 8
 HISTORY_FRAME_DIM = OBS_DIM + ACT_DIM
-ARCHITECTURE_VERSION = "goal-conditioned-tcn-v1"
+ARCHITECTURE_VERSION = "goal-conditioned-tcn-v2"
 
 
 @dataclass
@@ -58,7 +58,13 @@ class ActorCritic(nn.Module):
         self.history_conv1 = nn.Conv1d(HISTORY_FRAME_DIM, 64, kernel_size=3)
         self.history_conv2 = nn.Conv1d(64, 64, kernel_size=3, dilation=2)
         self.history_projection = nn.Sequential(nn.Linear(64, 64), nn.Tanh())
+        # Actor owns the shared state/goal/history encoders and its policy
+        # trunk. Critic receives detached encoder features and has a private
+        # trunk: value gradients can never move the actor representation.
         self.fusion = nn.Sequential(
+            nn.Linear(128 + 128 + 64, hidden), nn.Tanh(),
+            nn.Linear(hidden, hidden), nn.Tanh())
+        self.value_fusion = nn.Sequential(
             nn.Linear(128 + 128 + 64, hidden), nn.Tanh(),
             nn.Linear(hidden, hidden), nn.Tanh())
         self.mu = nn.Linear(hidden, act_dim)
@@ -92,8 +98,14 @@ class ActorCritic(nn.Module):
         state_h = self.state_encoder(obs)
         goal_h = self.goal_encoder(goal)
         history_h = self.encode_history(history)
-        fused = self.fusion(torch.cat([state_h, goal_h, history_h], dim=-1))
-        return self.mu(fused), self.value(fused).squeeze(-1)
+        actor_features = torch.cat([state_h, goal_h, history_h], dim=-1)
+        actor_latent = self.fusion(actor_features)
+        # Detach at the feature boundary. Critic learns its own value trunk
+        # without sending gradients into the Actor's encoders or fusion.
+        critic_features = torch.cat([
+            state_h.detach(), goal_h.detach(), history_h.detach()], dim=-1)
+        critic_latent = self.value_fusion(critic_features)
+        return self.mu(actor_latent), self.value(critic_latent).squeeze(-1)
 
     def dist(self, obs: torch.Tensor, goal: torch.Tensor | None = None,
              history: torch.Tensor | None = None):
@@ -177,6 +189,24 @@ def gae_targets(rewards, values, dones, gamma, lam, last_values=None):
     return advantages, returns
 
 
+def make_ppo_optimizer(policy: ActorCritic, cfg: PPOCfg):
+    """Separate optimizer groups so KL backtracking can reduce Actor LR only."""
+    actor_params = []
+    critic_params = []
+    for name, parameter in policy.named_parameters():
+        (critic_params if name.startswith(("value_fusion.", "value."))
+         else actor_params).append(parameter)
+    return torch.optim.Adam([
+        {"params": actor_params, "lr": cfg.learning_rate, "name": "actor"},
+        {"params": critic_params, "lr": cfg.learning_rate, "name": "critic"},
+    ])
+
+
+def _policy_kl(old_dist, new_dist):
+    return torch.distributions.kl_divergence(
+        old_dist, new_dist).sum(-1).mean()
+
+
 def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
                cfg: PPOCfg = PPOCfg()):
     """PPO update on time-major independent streams (T, B, ...)."""
@@ -223,18 +253,54 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
         opt.zero_grad(set_to_none=True)
         loss.backward()
         grad_norm = nn.utils.clip_grad_norm_(policy.parameters(), cfg.clip_grad)
+
+        # Keep a transaction copy of Actor parameters. A single Adam step can
+        # overshoot target_kl even with a small LR; backtrack only the Actor
+        # update while leaving the independent Critic update intact.
+        actor_params = [
+            parameter for name, parameter in policy.named_parameters()
+            if not name.startswith(("value_fusion.", "value."))
+        ]
+        actor_before = [parameter.detach().clone() for parameter in actor_params]
         opt.step()
         epochs_completed += 1
-        # Measure the policy AFTER the optimizer step. The previous
-        # implementation reported pre-step KL and could not stop an
-        # update that had already moved too far.
+
         with torch.no_grad():
+            updated_dist, _ = policy.dist(obs, goal, history)
+            approx_kl = _policy_kl(old_policy_dist, updated_dist)
+            kl_limited = False
+            if float(approx_kl) > cfg.target_kl:
+                actor_after = [parameter.detach().clone()
+                               for parameter in actor_params]
+                accepted = False
+                # Geometric line search: find the largest safe fraction of
+                # this optimizer step that respects the policy trust region.
+                for fraction in (0.5, 0.25, 0.125, 0.0625,
+                                 0.03125, 0.015625, 0.0):
+                    for parameter, before, after in zip(
+                            actor_params, actor_before, actor_after):
+                        parameter.copy_(before + fraction * (after - before))
+                    candidate_dist, _ = policy.dist(obs, goal, history)
+                    candidate_kl = _policy_kl(old_policy_dist, candidate_dist)
+                    if float(candidate_kl) <= cfg.target_kl:
+                        approx_kl = candidate_kl
+                        accepted = True
+                        break
+                if not accepted:
+                    for parameter, before in zip(actor_params, actor_before):
+                        parameter.copy_(before)
+                    approx_kl = torch.zeros((), device=obs.device)
+                # Lower only Actor's future step size after a trust-region
+                # intervention. Critic keeps learning at its configured LR.
+                for group in opt.param_groups:
+                    if group.get("name") == "actor":
+                        group["lr"] = max(group["lr"] * 0.5, 1e-6)
+                kl_limited = True
+
             updated_dist, _ = policy.dist(obs, goal, history)
             updated_lp = policy.squashed_log_prob(updated_dist, acts)
             updated_logratio = updated_lp - old_lp
             updated_ratio = updated_logratio.clamp(-20.0, 20.0).exp()
-            approx_kl = torch.distributions.kl_divergence(
-                old_policy_dist, updated_dist).sum(-1).mean()
             clip_fraction = ((updated_ratio - 1.0).abs()
                              > cfg.clip).float().mean()
             stats = {
@@ -250,8 +316,13 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
                 "return_mean": float(ret.mean()),
                 "return_std": float(ret.std(unbiased=False)),
                 "epochs_completed": float(epochs_completed),
+                "kl_limited": float(kl_limited),
+                "actor_learning_rate": float(next(
+                    (group["lr"] for group in opt.param_groups
+                     if group.get("name") == "actor"),
+                    opt.param_groups[0]["lr"])),
             }
-        if float(approx_kl) > cfg.target_kl:
+        if kl_limited:
             early_stopped = True
             break
     stats["early_stopped"] = float(early_stopped)
