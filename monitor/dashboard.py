@@ -193,6 +193,8 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Падения за update — ↓ меньше лучше</h3><canvas id="c4"></canvas></div>
   <div class="card"><h3>Качество позы (potential 0–1) — ↑ больше лучше</h3><canvas id="c5"></canvas></div>
   <div class="card"><h3>Ошибка позы — ↓ меньше лучше</h3><canvas id="c6"></canvas></div>
+  <div class="card"><h3>Ошибка ориентации/высоты корня — ↓ меньше лучше</h3><canvas id="c11"></canvas></div>
+  <div class="card"><h3>Ошибка контактов/опоры — ↓ меньше лучше</h3><canvas id="c12"></canvas></div>
   <div class="card"><h3>Доля эпизодов с падением — ↓ меньше лучше</h3><canvas id="c7"></canvas></div>
   <div class="card"><h3>PPO: KL и clip fraction — диагностические метрики</h3><canvas id="c8"></canvas></div>
   <div class="card"><h3>Семейства целевых поз (последние 200) — распределение, не оценка качества</h3><canvas id="c9"></canvas></div>
@@ -252,6 +254,8 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  bars(document.getElementById('c4'),d.updates.slice(-40).map(u=>u.falls_sum20));
  draw(document.getElementById('c5'),eps.map(e=>e.pose_potential_mean??e.pose_potential??e.pose_potential_final??0),'#7fd1ae',false,0,1);
  draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??e.pose_error??e.pose_error_final??0),'#d18c7f',false,0,2);
+ draw(document.getElementById('c11'),eps.map(e=>((e.root_angle_error_mean??0)+(e.root_height_error_mean??0))/2),'#7fa8d1',false,0,1);
+ draw(document.getElementById('c12'),eps.map(e=>e.contact_error_mean??0),'#d1c07f',false,0,1);
  draw(document.getElementById('c7'),roll(e=>e.falls>0?1:0),'#d18c7f',false,0,1);
  draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
  draw(document.getElementById('c10'),d.updates.slice(-400).map(u=>u.ppo_clip_fraction??0),'#d1c07f',false,0,1);
