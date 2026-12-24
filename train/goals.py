@@ -19,6 +19,7 @@ JOINT_MASK = slice(65, 130)
 ROOT_QUAT = slice(130, 134)
 ROOT_HEIGHT = 134
 ROOT_WEIGHT = 135
+CONTACT_TARGET = slice(136, 142)  # feet, hands, leg-support contacts
 
 _GROUPS = {
     "torso": tuple(n for n in JOINT_NAMES if n.startswith(
@@ -65,6 +66,10 @@ def sample_pose_goal(env, rng: np.random.Generator,
     goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
     goal[ROOT_HEIGHT] = 0.83
     goal[ROOT_WEIGHT] = 0.18
+    # First curriculum keeps a standing support base while allowing the
+    # upper/lower body pose to vary. Later goal families can request other
+    # contact combinations (kneeling, sitting, hand support).
+    goal[CONTACT_TARGET] = (1.0, 1.0, 0.0, 0.0, 0.0, 0.0)
     return goal, "+".join(sorted(selected))
 
 
@@ -85,12 +90,19 @@ def _goal_errors(env, goal: np.ndarray) -> tuple[float, float, float]:
     dot = float(np.clip(abs(np.dot(q, q_goal)), 0.0, 1.0))
     root_angle = float(2.0 * np.arccos(dot) / np.pi)
     height_error = float(min(abs(env.pelvis_height() - goal[ROOT_HEIGHT]) / 0.4, 1.0))
-    return joint_error, root_angle, height_error
+    contacts = np.asarray([
+        *env.feet_on_floor(), *env.hand_on_floor(),
+        *env.leg_support_on_floor()], dtype=np.float32)
+    contact_error = float(np.mean(np.abs(
+        contacts - goal[CONTACT_TARGET])))
+    return joint_error, root_angle, height_error, contact_error
 
 
 def _potential(errors, root_weight: float) -> float:
-    joint_error, root_angle, height_error = errors
-    combined = joint_error + root_weight * (0.5 * root_angle + 0.5 * height_error)
+    joint_error, root_angle, height_error, contact_error = errors
+    combined = (joint_error
+                + root_weight * (0.5 * root_angle + 0.5 * height_error)
+                + 0.25 * contact_error)
     return float(np.exp(-4.0 * combined))
 
 
@@ -124,17 +136,18 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         reward = 0.25 * potential
         reward += 8.0 * (potential - episode.previous_potential)
         reward -= 0.002 * float(np.mean(np.abs(env.joint_velocities())))
-        joint_error, root_angle, height_error = errors
+        joint_error, root_angle, height_error, contact_error = errors
         reached = (joint_error < 0.09 and root_angle < 0.12
-                   and height_error < 0.12)
+                   and height_error < 0.12 and contact_error < 0.15)
         episode.hold_s = episode.hold_s + dt if reached else 0.0
     episode.previous_potential = potential
     episode.best_potential = max(episode.best_potential, potential)
     episode.steps += 1
     return float(reward), {
         "pose_error": float(errors[0] + float(episode.goal[ROOT_WEIGHT])
-                             * (errors[1] + errors[2])),
+                             * (errors[1] + errors[2]) + errors[3]),
         "pose_potential": potential,
+        "contact_error": float(errors[3]),
         "hold_s": episode.hold_s,
         "success": episode.hold_s >= 0.5,
         "fallen": fallen,
