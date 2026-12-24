@@ -324,7 +324,9 @@ class EvaBodyEnv:
         affects the support margin. Current MJCF has one such surface (floor).
         """
         points_3d = []
-        categories = set()
+        surface_categories = set()
+        support_categories = set()
+        surface_contact_count = 0
         for i in range(self.data.ncon):
             contact = self.data.contact[i]
             g1_body = int(self.model.geom_bodyid[contact.geom1])
@@ -335,15 +337,18 @@ class EvaBodyEnv:
                 body_id = g1_body
             else:
                 continue
-            # Ignore wall-like contacts: the current support polygon is
-            # projected into XY and is valid for horizontal support planes.
-            normal_z = abs(float(contact.frame[2]))
-            if normal_z < 0.7:
-                continue
             category = self._support_body_category(body_id)
-            if category is not None:
+            if category is None:
+                continue
+            # Record every contact with a static surface, including a
+            # vertical backrest. Only near-horizontal contacts contribute
+            # to the XY support polygon.
+            surface_contact_count += 1
+            surface_categories.add(category)
+            normal_z = abs(float(contact.frame[2]))
+            if normal_z >= 0.7:
                 points_3d.append(np.asarray(contact.pos[:3], dtype=float).copy())
-                categories.add(category)
+                support_categories.add(category)
 
         com = np.asarray(self.data.subtree_com[0], dtype=float)
         jac = np.zeros((3, self.model.nv), dtype=float)
@@ -368,10 +373,13 @@ class EvaBodyEnv:
         dynamic_margin = self._support_polygon_margin(capture_point, hull)
         return {
             "contact_count": len(points_xy),
-            "categories": tuple(sorted(categories)),
+            "surface_contact_count": surface_contact_count,
+            "categories": tuple(sorted(surface_categories)),
+            "support_categories": tuple(sorted(support_categories)),
             "hull": hull,
             "support_plane_z": support_plane_z,
             "com_xy": com_xy,
+            "com_velocity": com_velocity.copy(),
             "com_velocity_xy": com_velocity[:2].copy(),
             "capture_point": capture_point,
             "support_margin": float(support_margin),
@@ -539,7 +547,18 @@ class EvaBodyEnv:
         if (not np.isfinite(self.data.qpos).all()
                 or not np.isfinite(self.data.qvel).all()):
             return True
-        return self.pelvis_height() < -0.05
+        if self.pelvis_height() < -0.05:
+            return True
+        if not allow_transition:
+            support = self.support_state()
+            # An unsupported body with a strong downward COM velocity is
+            # an uncontrolled fall. Intentional transitions opt out of this
+            # instantaneous test because temporary flight/no-contact phases
+            # may be part of the planned movement.
+            if (not support["supported"]
+                    and float(support["com_velocity"][2]) < -1.0):
+                return True
+        return False
 
     def com_height(self) -> float:
         return float(self.data.subtree_com[0][2]) if hasattr(self.data, "subtree_com") \
