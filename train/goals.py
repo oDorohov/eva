@@ -59,11 +59,22 @@ def _angles_to_normalized(angles, lo, hi):
 def sample_pose_goal(env, rng: np.random.Generator,
                      episode_index: int = 0) -> tuple[np.ndarray, str]:
     """Sample a procedural, bounded goal; complexity grows with experience."""
-    # Expand from one body region to combinations, then whole-body goals.
-    max_groups = min(4, 1 + max(0, episode_index) // 1500)
-    count = int(rng.integers(1, max_groups + 1))
+    # Expand only after substantial experience: one region first, then
+    # progressively larger combinations. The previous 1500-episode steps
+    # were too aggressive because episode_index is global across all worker
+    # streams; whole-body goals appeared while the policy could not yet
+    # reliably hold a single region.
+    episode_index = max(0, int(episode_index))
+    if episode_index < 10_000:
+        group_count = 1
+    elif episode_index < 30_000:
+        group_count = 2
+    elif episode_index < 60_000:
+        group_count = 3
+    else:
+        group_count = 4
     names = list(_GROUPS)
-    selected = list(rng.choice(names, size=count, replace=False))
+    selected = list(rng.choice(names, size=group_count, replace=False))
     target = np.zeros(65, dtype=np.float32)
     mask = np.zeros(65, dtype=np.float32)
     for group in selected:
@@ -74,7 +85,19 @@ def sample_pose_goal(env, rng: np.random.Generator,
             # legal range. More complex goals are introduced by group mix,
             # not by immediately commanding extreme joint limits.
             span = 0.22 if group == "hands" else 0.32
-            target[i] = rng.uniform(-span, span)
+            # Goal targets are normalized actions, not raw symmetric angles.
+            # One-sided joints (lo == 0, e.g. elbow flexion and MCP flexion)
+            # can only represent [0, 1]; sampling negative targets made half
+            # of their goals physically unreachable because action_to_targets
+            # maps negative actions back to the neutral angle.
+            legal_lo = float(_angles_to_normalized(
+                np.array([env.joint_lo[i]]), env.joint_lo[i:i + 1],
+                env.joint_hi[i:i + 1])[0])
+            legal_hi = float(_angles_to_normalized(
+                np.array([env.joint_hi[i]]), env.joint_lo[i:i + 1],
+                env.joint_hi[i:i + 1])[0])
+            target[i] = rng.uniform(max(legal_lo, -span),
+                                    min(legal_hi, span))
     goal = np.zeros(GOAL_DIM, dtype=np.float32)
     goal[JOINT_TARGET] = target
     goal[JOINT_MASK] = mask
