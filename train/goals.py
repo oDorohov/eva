@@ -140,7 +140,8 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     errors = _goal_errors(env, episode.goal)
     potential = _potential(errors, float(episode.goal[ROOT_WEIGHT]))
     joint_error, root_angle, height_error, contact_error = errors
-    fallen = env.is_fallen()
+    fallen = env.is_fallen_for_goal(
+        episode.goal[ROOT_QUAT], float(episode.goal[ROOT_HEIGHT]))
     reached = (joint_error < 0.09 and root_angle < 0.12
                and height_error < 0.12 and contact_error < 0.15)
 
