@@ -105,7 +105,7 @@ def test_actor_critic_respects_configured_initial_std():
 def test_ppo_config_matches_120hz_control_horizon():
     cfg = PPOCfg()
     assert cfg.gamma == 0.999
-    assert cfg.lam == 0.995
+    assert cfg.lam == 0.97
     assert cfg.learning_rate == 1e-4
     assert cfg.target_kl == 0.015
     assert cfg.clip == 0.15

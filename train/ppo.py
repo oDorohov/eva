@@ -26,7 +26,10 @@ class PPOCfg:
     # Policy acts at 120 Hz. gamma=0.999 gives an effective
     # discounted horizon of roughly 8 seconds instead of <1 second.
     gamma: float = 0.999
-    lam: float = 0.995
+    # lam=0.97: GAE trace ~32 steps (~0.27 s) matches the measured
+    # balance-recovery window; the replay diagnostic showed the old 0.995
+    # trace (~167 steps) smeared the fall penalty over whole episodes.
+    lam: float = 0.97
     clip: float = 0.15
     epochs: int = 4
     target_kl: float = 0.015
