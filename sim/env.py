@@ -6,8 +6,8 @@
 Контракты (docs § 3, спецификация docs/06 § 2):
 - Действие среды = целевые углы 65 шарниров (рад) — тот же формат,
   который в Этапе 3 выдаёт политика, а в Этапе 4 — Behavior Engine.
-- Наблюдение = база (позиция, кватернион, линейная и угловая скорости)
-  + позиции/скорости суставов + 2 флага контакта стоп (145 значений).
+- Наблюдение = база и скорости + суставы + контакты стоп/кистей/ног
+  + локальная гравитация и положения опорных точек/центра масс (173 значения).
 - Частота физики 120 Гц задаётся в MJCF (docs § 3.4).
 """
 from __future__ import annotations
@@ -78,6 +78,33 @@ class EvaBodyEnv:
         self._foot_bodies = {
             s: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY,
                                  f"foot_{s}")
+            for s in ("r", "l")}
+        # Кисти: ладонь и все фаланги — реальные геометрии, участвующие
+        # в контакте с полом. Это позволяет учиться опираться не только
+        # стопами, но и руками (будущая задача stand-up).
+        self._hand_geoms = {
+            s: [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM,
+                                  f"g_{part}_{s}")
+                for part in ("palm", "index_prox", "index_dist",
+                             "middle_prox", "middle_dist", "ring_prox",
+                             "ring_dist", "little_prox", "little_dist",
+                             "thumb_prox", "thumb_dist")]
+            for s in ("r", "l")}
+        self._palm_geoms = {
+            s: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM,
+                                 f"g_palm_{s}")
+            for s in ("r", "l")}
+        # Отдельной геометрии колена в модели нет. Контакт голени/бедра
+        # с полом — честный сигнал опоры ногой; положение колена берём
+        # из начала тела shank (там расположен knee hinge).
+        self._leg_support_geoms = {
+            s: [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM,
+                                  f"g_{part}_{s}")
+                for part in ("thigh", "shank")]
+            for s in ("r", "l")}
+        self._knee_bodies = {
+            s: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY,
+                                 f"shank_{s}")
             for s in ("r", "l")}
         self._chest_body_id = mujoco.mj_name2id(
             self.model, mujoco.mjtObj.mjOBJ_BODY, "chest")
@@ -152,12 +179,57 @@ class EvaBodyEnv:
                     res[s] = True
         return res["r"], res["l"]
 
-    def foot_xy(self, side: str) -> tuple:
-        """Горизонтальные координаты (x, y) центра тела стопы в мире."""
-        bid = self._foot_bodies[side]
-        return float(self.data.xpos[bid, 0]), float(self.data.xpos[bid, 1])
+    def hand_on_floor(self) -> tuple:
+        """(правая, левая): есть ли реальный контакт кисти (ладонь/пальцы) с полом."""
+        return self._geom_groups_on_floor(self._hand_geoms)
 
-    def foot_slide_speeds(self) -> tuple:
+    def leg_support_on_floor(self) -> tuple:
+        """(правая, левая): контакт бедра или голени с полом.
+
+        Это общий сигнал опоры ногой, не утверждение о контакте именно
+        коленной чашечки: отдельной геометрии колена в текущем скелете нет.
+        """
+        return self._geom_groups_on_floor(self._leg_support_geoms)
+
+    def _geom_groups_on_floor(self, groups: dict) -> tuple:
+        res = {"r": False, "l": False}
+        for k in range(self.data.ncon):
+            c = self.data.contact[k]
+            for side in ("r", "l"):
+                ids = groups[side]
+                if ((c.geom1 == self._floor_gid and c.geom2 in ids) or
+                        (c.geom2 == self._floor_gid and c.geom1 in ids)):
+                    res[side] = True
+        return res["r"], res["l"]
+
+    def _root_pose(self):
+        root_id = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+        qa = self.model.jnt_qposadr[root_id]
+        base_pos = self.data.qpos[qa:qa + 3]
+        qw, qx, qy, qz = self.data.qpos[qa + 3:qa + 7]
+        # Матрица поворота локальных координат таза в мировые.
+        rot = np.array([
+            [1 - 2 * (qy*qy + qz*qz), 2 * (qx*qy - qw*qz),
+             2 * (qx*qz + qw*qy)],
+            [2 * (qx*qy + qw*qz), 1 - 2 * (qx*qx + qz*qz),
+             2 * (qy*qz - qw*qx)],
+            [2 * (qx*qz - qw*qy), 2 * (qy*qz + qw*qx),
+             1 - 2 * (qx*qx + qy*qy)],
+        ])
+        return base_pos, rot
+
+    def _relative_to_root(self, world_pos: np.ndarray) -> np.ndarray:
+        """Точка в координатах таза: локальный вектор в метрах."""
+        base_pos, rot = self._root_pose()
+        return rot.T @ (np.asarray(world_pos) - base_pos)
+
+    def _gravity_in_root_frame(self) -> np.ndarray:
+        """Единичный вектор гравитации в локальных координатах таза."""
+        _, rot = self._root_pose()
+        return rot.T @ np.array([0.0, 0.0, -1.0])
+
+    def foot_xy(self, side: str) -> tuple:
         """(правая, левая): скорость подошв в касательной плоскости (м/с).
 
         Оценивается по горизонтальному смещению тел стоп между вызовами
@@ -178,8 +250,12 @@ class EvaBodyEnv:
         return out
 
     def observation(self) -> np.ndarray:
-        """Наблюдение (145): база (pos, quat, линейная и угловая скорости)
-        + углы и скорости 65 суставов + 2 флага контакта стоп с полом."""
+        """Наблюдение (173) для стояния, баланса и будущего stand-up.
+
+        Содержит базовое состояние и суставы, шесть сигналов контакта
+        (стопы, кисти, бедро/голень), локальную гравитацию, координаты
+        стоп/ладоней/коленей и COM относительно таза.
+        """
         root_id = mujoco.mj_name2id(
             self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
         qpos_adr = self.model.jnt_qposadr[root_id]
@@ -187,12 +263,33 @@ class EvaBodyEnv:
         base = self.data.qpos[qpos_adr:qpos_adr + 7]
         linvel = self.data.qvel[dof_adr:dof_adr + 3]
         angvel = self.data.qvel[dof_adr + 3:dof_adr + 6]
-        r_on, l_on = self.feet_on_floor()
-        obs = np.concatenate([base, linvel, angvel, self.joint_angles(),
-                              self.joint_velocities(),
-                              np.array([1.0 if r_on else 0.0,
-                                        1.0 if l_on else 0.0])])
-        assert obs.shape == (145,), f"unexpected observation shape: {obs.shape}"
+
+        foot_contacts = self.feet_on_floor()
+        hand_contacts = self.hand_on_floor()
+        leg_contacts = self.leg_support_on_floor()
+        gravity_local = self._gravity_in_root_frame()
+
+        foot_positions = np.concatenate([
+            self._relative_to_root(self.data.xpos[self._foot_bodies[s]])
+            for s in ("r", "l")])
+        palm_positions = np.concatenate([
+            self._relative_to_root(self.data.geom_xpos[self._palm_geoms[s]])
+            for s in ("r", "l")])
+        knee_positions = np.concatenate([
+            self._relative_to_root(self.data.xpos[self._knee_bodies[s]])
+            for s in ("r", "l")])
+        com_position = self._relative_to_root(self.data.subtree_com[0])
+
+        contacts = np.array([
+            *foot_contacts, *hand_contacts, *leg_contacts], dtype=float)
+        obs = np.concatenate([
+            base, linvel, angvel,
+            self.joint_angles(), self.joint_velocities(),
+            np.asarray(foot_contacts, dtype=float),
+            gravity_local, foot_positions, palm_positions,
+            knee_positions, com_position, contacts[2:],
+        ])
+        assert obs.shape == (173,), f"unexpected observation shape: {obs.shape}"
         return obs
 
     # --- метрики состояния --------------------------------------------------

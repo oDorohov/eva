@@ -52,9 +52,17 @@ def test_ppo():
     opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
     env = EvaBodyEnv()
     buf = collect(policy, env, 200)
-    check("env observation: 145 компонентов", env.observation().shape == (OBS_DIM,))
+    obs = env.observation()
+    check("env observation: 173 компонента", obs.shape == (OBS_DIM,) and OBS_DIM == 173)
+    check("observation: локальная гравитация направлена вниз в стойке",
+          np.allclose(obs[145:148], [0.0, 0.0, -1.0], atol=1e-6))
+    check("observation: опорные координаты конечны",
+          np.isfinite(obs[148:169]).all())
+    check("observation: шесть контактных флагов бинарны",
+          np.isin(obs[143:145].tolist() + obs[169:173].tolist(),
+                  [0.0, 1.0]).all())
     check("rollout: формы буфера", buf["obs"].shape == (200, OBS_DIM)
-          and OBS_DIM == 145 and buf["acts"].shape == (200, 65)
+          and OBS_DIM == 173 and buf["acts"].shape == (200, 65)
           and buf["rew"].shape == (200,))
     adv = gae(buf["rew"].unsqueeze(1), buf["value"].unsqueeze(1),
               buf["done"].unsqueeze(1), 0.99, 0.95)
