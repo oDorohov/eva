@@ -7,7 +7,7 @@ import mujoco
 import numpy as np
 
 from sim.env import EvaBodyEnv, JOINT_NAMES
-from train.ppo import GOAL_DIM
+from train.ppo import GOAL_DIM, action_to_targets
 from train.goals import (
     CONTACT_TARGET, JOINT_MASK, JOINT_TARGET, ROOT_HEIGHT, ROOT_QUAT,
     ROOT_WEIGHT, _angles_to_normalized, _goal_errors, pose_step_reward,
@@ -252,4 +252,60 @@ def test_pose_episode_carries_transition_intent_without_changing_goal_tensor():
     _, info = pose_step_reward(env, episode)
     assert not info["fallen"]
     assert info["transition_allowed"]
+
+
+def test_angle_normalization_is_continuous_near_zero_and_at_limits():
+    # One-sided joint (lo = 0, like the elbow and the finger MCPs) versus a
+    # two-sided joint.
+    lo_one, hi_one = np.array([0.0]), np.array([2.44])
+    lo_two, hi_two = np.array([-0.30]), np.array([0.50])
+
+    near_zero_one = _angles_to_normalized(
+        np.array([-0.005, 0.0, 0.005]), lo_one, hi_one)
+    near_zero_two = _angles_to_normalized(
+        np.array([-0.005, 0.0, 0.005]), lo_two, hi_two)
+    # One-sided joint: -0.005 rad clamps onto the neutral position, +0.005
+    # rad moves a tiny bit in the positive direction. No flip to -1.
+    assert abs(near_zero_one[0]) < 1e-3
+    assert near_zero_one[1] == 0.0
+    assert 0.0 < near_zero_one[2] < 0.01
+    # Two-sided joint: the sign of the deviation is preserved.
+    assert -0.05 < near_zero_two[0] < 0.0
+    assert near_zero_two[1] == 0.0
+    assert 0.0 < near_zero_two[2] < 0.05
+
+    # The ends of the legal range map exactly onto the ends of [-1, 1]; on a
+    # one-sided joint the lo end coincides with the neutral position (0.0).
+    limits_one = _angles_to_normalized(np.array([0.0, 2.44]), lo_one, hi_one)
+    limits_two = _angles_to_normalized(np.array([-0.30, 0.50]), lo_two, hi_two)
+    assert limits_one[0] == 0.0
+    assert limits_one[1] == 1.0
+    assert limits_two[0] == -1.0
+    assert limits_two[1] == 1.0
+
+    # Continuity: sweeping small angles must not produce jumps. With the old
+    # degenerate denominator the same sweep jumped ~1.0 across zero on the
+    # one-sided joint.
+    sweep = np.linspace(-0.05, 0.05, 201)
+    norm_one = _angles_to_normalized(sweep, lo_one, hi_one)
+    norm_two = _angles_to_normalized(sweep, lo_two, hi_two)
+    assert np.abs(np.diff(norm_one)).max() < 0.05
+    assert np.abs(np.diff(norm_two)).max() < 0.05
+    assert np.all(np.diff(norm_one) >= -1e-12)
+    assert np.all(np.diff(norm_two) >= -1e-12)
+
+    # The policy's inverse mapping shares the same neutral-position system:
+    # a two-sided joint round-trips exactly; on a one-sided joint a negative
+    # action collapses onto the neutral position (the range has no negative
+    # side) while non-negative actions round-trip.
+    actions = np.array([-0.7, -0.2, 0.0, 0.3, 1.0])
+    targets = action_to_targets(actions, lo_two, hi_two)
+    assert np.allclose(
+        _angles_to_normalized(targets, lo_two, hi_two), actions, atol=1e-6)
+    one_sided = action_to_targets(
+        np.array([-0.5, 0.0, 0.6, 1.0]), lo_one, hi_one)
+    assert one_sided[0] == 0.0
+    assert np.allclose(
+        _angles_to_normalized(one_sided[1:], lo_one, hi_one),
+        np.array([0.0, 0.6, 1.0]), atol=1e-6)
 

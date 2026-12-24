@@ -35,11 +35,25 @@ _GROUPS = {
 
 
 def _angles_to_normalized(angles, lo, hi):
+    """Map joint angles to [-1, 1] around the neutral position (0 rad).
+
+    The legal range of each joint is split at the neutral position: the
+    positive half maps to (0, 1], the negative half to [-1, 0). A joint
+    whose range touches the neutral position on one side (lo = 0.0 for the
+    elbow and finger MCPs) has no span on that side, so that branch is
+    skipped instead of dividing by a degenerate width. The old 1e-8
+    denominator flipped any noise around zero (e.g. -0.005 rad) to -1.0,
+    which broke pose-hold metrics whenever a joint jittered across the
+    neutral position. Angles are clamped to [lo, hi] first, so the degenerate
+    branch is unreachable and the mapping is continuous over the whole range.
+    """
+    angles = np.clip(np.asarray(angles, dtype=float), lo, hi)
     neutral = np.clip(np.zeros_like(lo, dtype=float), lo, hi)
-    pos = np.maximum(hi - neutral, 1e-8)
-    neg = np.maximum(neutral - lo, 1e-8)
-    delta = np.asarray(angles, dtype=float) - neutral
-    return np.where(delta >= 0.0, delta / pos, delta / neg).clip(-1.0, 1.0)
+    delta = angles - neutral
+    pos_span = np.where(hi > neutral, hi - neutral, 1.0)
+    neg_span = np.where(neutral > lo, neutral - lo, 1.0)
+    return np.where(delta >= 0.0, delta / pos_span,
+                    delta / neg_span).clip(-1.0, 1.0)
 
 
 def sample_pose_goal(env, rng: np.random.Generator,
