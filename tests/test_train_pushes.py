@@ -167,11 +167,13 @@ def test_progress_bonus():
                       pusher=scripted_pusher())
     # оба тела не упали: стопы на полу под тазом -> базовые 2*FOOT_UNDER_BONUS
     feet = 2 * FOOT_UNDER_BONUS
-    expect = feet + REC_RATE * DT * (5.0 / 20.0)
+    base_25 = 1.5 * (1.0 - 25.0 / 45.0)
+    base_35 = 1.5 * (1.0 - 35.0 / 45.0)
+    expect = base_25 + feet + REC_RATE * DT * (5.0 / 20.0)
     check("прогресс-бонус: выпрямление получает бонус",
           abs(r_a - expect) < 1e-9, f"r={r_a:.4f} expect={expect:.4f}")
-    check("прогресс-бонус: пассив (наклон растёт) — только базовые",
-          abs(r_b - feet) < 1e-9, f"r={r_b:.4f}")
+    check("прогресс-бонус: пассив (наклон растёт) — без recovery-бонуса",
+          abs(r_b - (base_35 + feet)) < 1e-9, f"r={r_b:.4f}")
     check("прогресс-бонус: активный > пассивного", r_a > r_b)
 
 
@@ -182,10 +184,12 @@ def test_event_bonus_once():
     env = FakeEnv(tilt=35.0, time=0.1)
     r1 = step_reward(0, env, fresh_ep(), dt=DT, pusher=d)
     check("событие: сдвиг тела фиксируется", d.disturbed is True)
-    # наклон 35° — не стоит вертикально, но не упал: платятся только стопы
+    # наклон 35° — не стоит вертикально, но не упал: градуированная
+    # оценка корпуса остаётся, событийный recovery-бонус ещё не положен.
     feet = 2 * FOOT_UNDER_BONUS
-    check("событие: сдвиг без возврата — только базовые стопные бонусы",
-          abs(r1 - feet) < 1e-9, f"r={r1:.4f}")
+    base_35 = 1.5 * (1.0 - 35.0 / 45.0)
+    check("событие: сдвиг без возврата — только градуированная база",
+          abs(r1 - (base_35 + feet)) < 1e-9, f"r={r1:.4f}")
     # 2) возврат ниже порога в пределах окна — событийный бонус
     env.data.time = 0.3
     env._tilt = RECOVERED_TILT - 2.0   # 8° — устойчиво стоит
