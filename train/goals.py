@@ -118,15 +118,24 @@ class PoseEpisode:
     best_hold_s: float = 0.0
     best_potential: float = 0.0
     success_awarded: bool = False
+    transition_allowed: bool = False
     steps: int = 0
 
 
-def start_pose_episode(env, goal: np.ndarray, family: str) -> PoseEpisode:
+def start_pose_episode(env, goal: np.ndarray, family: str,
+                       transition_allowed: bool = False) -> PoseEpisode:
+    """Start a goal episode.
+
+    transition_allowed is task metadata, not a policy input: it tells the
+    terminal-state classifier that temporarily leaving the usual upright
+    envelope is intentional while changing between body configurations.
+    """
     errors = _goal_errors(env, goal)
     potential = _potential(errors, float(goal[ROOT_WEIGHT]))
     return PoseEpisode(goal=goal.copy(), family=family,
                        previous_potential=potential,
-                       best_potential=potential)
+                       best_potential=potential,
+                       transition_allowed=bool(transition_allowed))
 
 
 def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
@@ -141,7 +150,8 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     potential = _potential(errors, float(episode.goal[ROOT_WEIGHT]))
     joint_error, root_angle, height_error, contact_error = errors
     fallen = env.is_fallen_for_goal(
-        episode.goal[ROOT_QUAT], float(episode.goal[ROOT_HEIGHT]))
+        episode.goal[ROOT_QUAT], float(episode.goal[ROOT_HEIGHT]),
+        allow_transition=episode.transition_allowed)
     reached = (joint_error < 0.09 and root_angle < 0.12
                and height_error < 0.12 and contact_error < 0.15)
 
@@ -204,8 +214,11 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "support_observable": support_observable,
         "support_contact_count": int(support["contact_count"]),
         "support_categories": list(support["categories"]),
-        "support_margin_m": float(support["support_margin"]),
-        "dynamic_margin_m": float(dynamic_margin),
+        "support_margin_m": (float(support["support_margin"])
+                             if np.isfinite(support["support_margin"]) else -1.0),
+        "dynamic_margin_m": (float(dynamic_margin)
+                             if np.isfinite(dynamic_margin) else -1.0),
+        "transition_allowed": bool(episode.transition_allowed),
         "com_speed_m_s": float(np.linalg.norm(support["com_velocity_xy"])),
         "stability_score": stability_score,
         "success": episode.best_hold_s >= 0.5,
