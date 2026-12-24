@@ -243,6 +243,12 @@ PAGE = """<!doctype html>
  #dictcard{grid-column:1/3}
  #dict{font:12px/1.55 system-ui;color:#9fb3c8;columns:2;column-gap:22px}
  #dict b{color:#d5dbe1}
+ .sect{grid-column:1/3;margin:8px 0 0;font-size:14px;color:#7fd1ae;font-weight:600}
+ .desc{font:11px/1.45 system-ui;color:#78889a;margin:2px 0 8px}
+ details#diag{grid-column:1/3}
+ details#diag summary{cursor:pointer;color:#8fa1b3;font-size:13px;font-weight:600}
+ details#diag .dcard{border-top:1px solid #2a3138;padding:8px 0;margin-top:8px}
+ details#diag .dcard h4{margin:0 0 2px;font-size:12px;color:#8fa1b3;font-weight:600}
 </style></head><body>
 <header>
   <b>EVA monitoring</b><span id="runinfo">—</span>
@@ -255,24 +261,68 @@ PAGE = """<!doctype html>
   <span id="state"></span>
 </header>
 <main>
-  <div class="card"><h3>Reward эпизодов (rolling 20) — ↑ больше лучше</h3><canvas id="c1"></canvas></div>
-  <div class="card"><h3>Success rate (rolling 20) — ↑ больше лучше</h3><canvas id="c2"></canvas></div>
-  <div class="card"><h3>Удержание целевой позы, сек — ↑ больше лучше</h3><canvas id="c3"></canvas></div>
-  <div class="card"><h3>Лучшее непрерывное равновесие за эпизод, сек — ↑ больше лучше</h3><canvas id="c13"></canvas></div>
-  <div class="card"><h3>Доля времени в устойчивом состоянии — ↑ больше лучше</h3><canvas id="c14"></canvas></div>
-  <div class="card" id="progresscard"><h3>Общий прогресс обучения — 0–100</h3><div id="progressstatus">Сбор данных…</div><div id="progresscomponents"></div><canvas id="c15"></canvas></div>
-  <div class="card"><h3>Падения за update — ↓ меньше лучше</h3><canvas id="c4"></canvas></div>
-  <div class="card"><h3>Качество позы (potential 0–1) — ↑ больше лучше</h3><canvas id="c5"></canvas></div>
-  <div class="card"><h3>Ошибка позы — ↓ меньше лучше</h3><canvas id="c6"></canvas></div>
-  <div class="card"><h3>Ошибка ориентации/высоты корня — ↓ меньше лучше</h3><canvas id="c11"></canvas></div>
-  <div class="card"><h3>Ошибка контактов целевой задачи — ↓ меньше лучше</h3><canvas id="c12"></canvas></div>
-  <div class="card"><h3>Динамический запас опоры (capture point), м — ↑ больше лучше</h3><canvas id="c16"></canvas></div>
-  <div class="card"><h3>Скорость центра масс по горизонтали, м/с — диагностическая</h3><canvas id="c17"></canvas></div>
-  <div class="card"><h3>Доля времени с опорой корпусом/спиной — диагностическая</h3><canvas id="c18"></canvas></div>
-  <div class="card"><h3>Доля эпизодов с падением — ↓ меньше лучше</h3><canvas id="c7"></canvas></div>
-  <div class="card"><h3>PPO: точный KL политики и clip fraction — диагностика</h3><canvas id="c8"></canvas></div>
-  <div class="card"><h3>Семейства целевых поз (последние 200) — распределение, не оценка качества</h3><canvas id="c9"></canvas></div>
-  <div class="card"><h3>PPO: clip fraction — диагностическая метрика</h3><canvas id="c10"></canvas></div>
+  <div class="sect">Главное — учится ли она не падать</div>
+  <div class="card"><h3>Доля времени в устойчивом состоянии (balance_fraction) — ↑</h3>
+   <div class="desc">Доля шагов эпизода, когда тело устойчиво: опора подтверждена контактами, capture point внутри опорной области, корпус вертикально, высота под держанием. Главный признак «она не падает» — должен расти.</div>
+   <canvas id="c14"></canvas></div>
+  <div class="card"><h3>Лучшее непрерывное равновесие, сек (balance_best_s) — ↑</h3>
+   <div class="desc">Самая длинная непрерывная серия устойчивого стояния за эпизод. Растёт — она учится стоять дольше без падения.</div>
+   <canvas id="c13"></canvas></div>
+  <div class="card"><h3>Доля эпизодов с падением — ↓</h3>
+   <div class="desc">Доля эпизодов с терминальным падением (−8 после окна восстановления 0.4 с). Должна снижаться.</div>
+   <canvas id="c7"></canvas></div>
+  <div class="card" id="progresscard"><h3>Общий прогресс обучения — 0–100</h3>
+   <div class="desc">Взвешенный тренд: равновесие 25%, поза 25%, удержание 15%, успех 20%, отсутствие падений 15%. Ориентир, не цель обучения.</div>
+   <div id="progressstatus">Сбор данных…</div><div id="progresscomponents"></div><canvas id="c15"></canvas></div>
+
+  <div class="sect">Задача — поза и удержание</div>
+  <div class="card"><h3>Success rate (rolling 20) — ↑</h3>
+   <div class="desc">Доля эпизодов с success: полная целевая поза удержана непрерывно ≥ 0.5 с.</div>
+   <canvas id="c2"></canvas></div>
+  <div class="card"><h3>Удержание целевой позы, сек (goal_hold_s) — ↑</h3>
+   <div class="desc">Секунды удержания полной позы за эпизод: все 65 суставов в допуске + вертикаль + высота + контакты.</div>
+   <canvas id="c3"></canvas></div>
+  <div class="card"><h3>Качество позы (potential 0–1) — ↑</h3>
+   <div class="desc">Близость к целевой позе: 1 = поза достигнута, 0 = далеко (exp(−4 × суммарная ошибка)).</div>
+   <canvas id="c5"></canvas></div>
+  <div class="card"><h3>Ошибка позы — ↓</h3>
+   <div class="desc">Средняя ошибка суставов относительно цели (нормированные углы; 0 = точно в цель).</div>
+   <canvas id="c6"></canvas></div>
+
+  <div class="sect">Равновесие — физика</div>
+  <div class="card"><h3>Динамический запас опоры (capture point), м — ↑</h3>
+   <div class="desc">Запас до края опорной области: ≥ 0 — точка внутри опоры, &lt; −0.08 — зона падения. Растёт — она лучше ловит баланс.</div>
+   <canvas id="c16"></canvas></div>
+  <div class="card"><h3>Скорость центра масс, м/с — диагностика</h3>
+   <div class="desc">Горизонтальная скорость центра масс. Высокая при стоянии = тело дрожит и борется; низкая = устойчив.</div>
+   <canvas id="c17"></canvas></div>
+
+  <details class="card" id="diag"><summary>Диагностика — обучение, награда и данные (развернуть)</summary>
+   <div class="dcard"><h4>Reward эпизодов (rolling 20)</h4>
+    <div class="desc">Сумма наград за эпизод: прогресс к позе, равновесие, удержание, вехи; минус штрафы за лежание и падения.</div>
+    <canvas id="c1"></canvas></div>
+   <div class="dcard"><h4>Падения за update (falls_sum20)</h4>
+    <div class="desc">Терминальные падения за окно обновлений — грубее, чем «доля эпизодов с падением» выше.</div>
+    <canvas id="c4"></canvas></div>
+   <div class="dcard"><h4>PPO: KL политики</h4>
+    <div class="desc">Насколько сильно политика меняется за обновление. Всплески = обучение нестабильно.</div>
+    <canvas id="c8"></canvas></div>
+   <div class="dcard"><h4>PPO: clip fraction</h4>
+    <div class="desc">Доля шагов, обрезанных PPO-клипом. Высокая = обновление слишком агрессивное.</div>
+    <canvas id="c10"></canvas></div>
+   <div class="dcard"><h4>Ошибка ориентации/высоты корня</h4>
+    <div class="desc">Средняя ошибка наклона корпуса и высоты таза относительно цели.</div>
+    <canvas id="c11"></canvas></div>
+   <div class="dcard"><h4>Ошибка контактов целевой задачи</h4>
+    <div class="desc">Расхождение контактов (стопы/кисти/опоры) с целевыми для данной цели.</div>
+    <canvas id="c12"></canvas></div>
+   <div class="dcard"><h4>Доля времени с опорой корпусом/спиной</h4>
+    <div class="desc">Признак лежания/оползания: тело опирается на пол корпусом, а не только стопы.</div>
+    <canvas id="c18"></canvas></div>
+   <div class="dcard"><h4>Семейства целевых поз (последние 200)</h4>
+    <div class="desc">Распределение целей arms/hands/legs/torso. Это распределение, не оценка качества.</div>
+    <canvas id="c9"></canvas></div>
+  </details>
   <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
   <div class="card" id="dictcard"><h3>Словарь метрик — на что смотреть</h3>
