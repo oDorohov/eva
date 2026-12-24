@@ -78,9 +78,9 @@ def _goal_errors(env, goal: np.ndarray) -> tuple[float, float, float]:
 
     root_id = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
     qadr = env.model.jnt_qposadr[root_id]
-    q = np.asarray(env.data.qpos[qadr + 3:qadr + 7], dtype=float)
+    q = np.asarray(env.data.qpos[qadr + 3:qadr + 7], dtype=float).copy()
     q /= max(float(np.linalg.norm(q)), 1e-8)
-    q_goal = np.asarray(goal[ROOT_QUAT], dtype=float)
+    q_goal = np.asarray(goal[ROOT_QUAT], dtype=float).copy()
     q_goal /= max(float(np.linalg.norm(q_goal)), 1e-8)
     dot = float(np.clip(abs(np.dot(q, q_goal)), 0.0, 1.0))
     root_angle = float(2.0 * np.arccos(dot) / np.pi)
