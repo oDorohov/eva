@@ -10,7 +10,7 @@ from multiprocessing import Queue
 
 sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 from monitor.ctrl import CtrlChannel  # noqa: E402
-from monitor.dashboard import aggregate, build_snapshot, serve  # noqa: E402
+from monitor.dashboard import aggregate, build_snapshot, serve, _learning_progress  # noqa: E402
 
 OK, BAD = [], []
 
@@ -49,12 +49,22 @@ def main():
                             "msg": "pause (dashboard)"}) + "\n")
     print("1. Агрегация")
     agg = aggregate(tmp)
-    check("aggregate: эпизоды/updates/events/ckpts посчитаны",
+    check("aggregate: эпизоды/updates/events/ckpts и общий прогресс доступны",
           len(agg["episodes"]) == 5 and len(agg["updates"]) == 1
-          and len(agg["events"]) == 1 and agg["ckpts"] == ["ckpt_5.pt"],
+          and len(agg["events"]) == 1 and agg["ckpts"] == ["ckpt_5.pt"]
+          and "learning_progress" in agg,
           str({k: len(v) if isinstance(v, list) else v
                for k, v in agg.items() if k != "run"}))
     snapshot = build_snapshot(tmp)
+    trend_rows = [
+        {"balance_fraction": i / 100, "pose_error_mean": 1.5 - i / 100,
+         "goal_hold_s": i / 50, "success": i >= 60, "falls": 1 if i < 40 else 0}
+        for i in range(100)
+    ]
+    trend = _learning_progress(trend_rows)
+    check("learning progress: composite score detects improvement",
+          trend["score"] is not None and trend["status"] == "improving"
+          and len(trend["series"]) == 100, str(trend))
     check("snapshot: task-relative stability metrics present",
           snapshot["recent_episode_summary"]["root_angle_error_mean"] == 0.1
           and snapshot["recent_episode_summary"]["root_height_error_mean"] == 0.2
