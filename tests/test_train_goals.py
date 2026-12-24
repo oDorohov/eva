@@ -176,8 +176,9 @@ def test_support_hull_reports_torso_contacts_when_present():
     env.data.qpos[qadr + 2] = 0.10
     env.data.qpos[qadr + 3:qadr + 7] = [0.70710678, 0.0, 0.70710678, 0.0]
     mujoco.mj_forward(env.model, env.data)
-    env.step(24)
-
+    # mj_forward above computes the initial collision manifold. Do not step
+    # the PD-controlled body: the test is about contact classification,
+    # not about whether the controller moves it away from the floor.
     support = env.support_state()
     assert "torso" in support["categories"]
 
@@ -209,4 +210,20 @@ def test_explicit_transition_mode_prevents_false_fall_during_stand_up():
     assert env.is_fallen_for_goal(upright, 0.83)
     assert not env.is_fallen_for_goal(
         upright, 0.83, allow_transition=True)
+\n
+
+def test_pose_episode_carries_transition_intent_without_changing_goal_tensor():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = 0.83
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (1, 1, 0, 0, 0, 0)
+
+    episode = start_pose_episode(
+        env, goal, "stand-up-transition", transition_allowed=True)
+    assert episode.transition_allowed
+    assert episode.goal.shape == (GOAL_DIM,)
 \n
