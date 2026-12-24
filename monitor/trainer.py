@@ -130,8 +130,10 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     # seed фиксирован — временá и амплитуды толчков воспроизводимы (T1)
     disturbers = ([PushDisturber(seed0 + 1000 * worker_id + 31 * j)
                    for j in range(n_envs)] if pushes else None)
-    stage = 0
-    eps = [initial_pose(stage, e, pose_rng) for e in envs]
+    env_stages = [0] * n_envs
+    stage_queues = [[] for _ in range(n_envs)]
+    eps = [initial_pose(env_stages[j], e, pose_rng)
+           for j, e in enumerate(envs)]
     ep_t0 = [e.data.time for e in envs]
     was_fallen = [e.is_fallen() for e in envs]
     falls = [0] * n_envs
@@ -204,16 +206,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             elif cmd == "publish":
                 publish = (worker_id, ver)
             elif cmd == "stage":
-                stage = ver
-                for j in range(n_envs):
-                    eps[j] = initial_pose(stage, envs[j], pose_rng)
-                    ep_t0[j] = envs[j].data.time
-                    was_fallen[j] = envs[j].is_fallen()
-                    falls[j] = 0
-                    ep_rew[j] = 0.0
-                    need_goal[j] = True
-                    if disturbers is not None:
-                        disturbers[j].reset(envs[j].data.time)
+                # Curriculum меняет стартовую сложность только на границе
+                # эпизода конкретной среды. Нельзя сбрасывать физику посреди
+                # rollout: такой переход не является MDP transition.
+                for queue in stage_queues:
+                    if not queue or queue[-1] != ver:
+                        queue.append(ver)
             elif cmd == "weights":
                 if ver not in pending_weights:
                     pending_weights.append(ver)
@@ -298,7 +296,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             _acc[2] += time.perf_counter() - _t3
             if disturbers is not None:
                 disturbers[j].maybe_push(env, env.data.time)
-            r = step_reward(stage, env, eps[j],
+            r = step_reward(env_stages[j], env, eps[j],
                             pusher=disturbers[j] if disturbers else None)
             ep_rew[j] += r
             fallen = env.is_fallen()
@@ -306,7 +304,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 falls[j] += 1
             was_fallen[j] = fallen
             t = env.data.time - ep_t0[j]
-            done = fallen or t >= EPISODE_MAX_S[STAGE_NAMES[stage]]
+            done = fallen or t >= EPISODE_MAX_S[
+                STAGE_NAMES[env_stages[j]]]
             if policy_mode == "ppo":
                 buf[j].append(np.concatenate([
                     o, a, np.array([lp, v, r, 1.0 if done else 0.0],
@@ -315,9 +314,10 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             if bus is not None and publish == (worker_id, j) \
                     and pub_cnt[j] % (FPS // PUBLISH_HZ) == 0:
                 bus.publish(env.data.qpos.copy(), env.data.qvel.copy(),
-                            time.monotonic(), r, stage, SRC_TRAIN, ep_ids[j])
+                            time.monotonic(), r, env_stages[j], SRC_TRAIN,
+                            ep_ids[j])
             if done:
-                succ = episode_success(stage, eps[j], t)
+                succ = episode_success(env_stages[j], eps[j], t)
                 if os.environ.get("EVA_WDBG"):
                     print(f" w{worker_id} env{j} EP done steps={steps_cnt[j]}",
                           flush=True)
@@ -327,7 +327,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                        "balance_s": round(eps[j].best_upright_time, 3),
                        "upright_total_s": round(eps[j].total_upright_time, 3),
                        "falls": falls[j],
-                       "success": succ, "stage": stage}
+                       "success": succ, "stage": env_stages[j]}
                 if disturbers is not None and disturbers[j].n_pushes:
                     d = disturbers[j]
                     rec["pushes"] = d.n_pushes
@@ -339,7 +339,9 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 ep_f.flush()
                 if disturbers is not None:
                     disturbers[j].reset(env.data.time)
-                eps[j] = initial_pose(stage, env, pose_rng)
+                if stage_queues[j]:
+                    env_stages[j] = stage_queues[j].pop(0)
+                eps[j] = initial_pose(env_stages[j], env, pose_rng)
                 ep_t0[j] = env.data.time
                 was_fallen[j] = env.is_fallen()
                 falls[j] = 0
