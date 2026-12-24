@@ -108,7 +108,18 @@ def test_determinism(tmp):
             break
         time.sleep(0.3)
     p1.join(timeout=20)
-    eps1 = episodes_of(read_metrics(d1))
+    recs1 = read_metrics(d1)
+    eps1 = episodes_of(recs1)
+    updates1 = [r for r in recs1 if r["type"] == "update"]
+    if updates1:
+        first = updates1[0]
+        check("первый rollout собран той же политикой, что обучает Trainer",
+              abs(first.get("ppo_initial_approx_kl", 1.0)) < 1e-5
+              and abs(first.get("ppo_initial_ratio_mean", 0.0) - 1.0) < 1e-5,
+              f"KL={first.get('ppo_initial_approx_kl')}, "
+              f"ratio={first.get('ppo_initial_ratio_mean')}")
+    else:
+        check("Trainer выполнил PPO update", False, "нет update-записей")
     # прогон с включённым мониторингом (bus пишет, читатель медленный)
     bus = FrameBus(create=True)
     d2 = os.path.join(tmp, "det2")
