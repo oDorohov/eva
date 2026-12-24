@@ -8,7 +8,7 @@ import torch  # noqa: E402
 
 from sim.env import EvaBodyEnv  # noqa: E402
 from train.ppo import (OBS_DIM, ActorCritic, PPOCfg, action_to_targets,  # noqa: E402
-                       gae, ppo_update)
+                       gae, gae_targets, ppo_update)
 from train.stages import EpisodeState, initial_pose, step_reward  # noqa: E402
 
 OK, BAD = [], []
@@ -44,6 +44,18 @@ def collect(policy, env, T=200):
             "value": torch.tensor(vals, dtype=torch.float32),
             "rew": torch.tensor(rews, dtype=torch.float32),
             "done": torch.tensor(dones, dtype=torch.float32)}
+
+
+
+def test_gae_targets_keep_critic_returns_unnormalized():
+    rewards = torch.tensor([[1.0], [2.0]])
+    values = torch.tensor([[10.0], [20.0]])
+    dones = torch.zeros_like(rewards)
+    advantages, returns = gae_targets(
+        rewards, values, dones, gamma=1.0, lam=1.0)
+    assert torch.allclose(returns, torch.tensor([[3.0], [2.0]]))
+    assert torch.allclose(advantages.mean(), torch.tensor(0.0), atol=1e-6)
+    assert torch.allclose(advantages.std(), torch.tensor(1.0), atol=1e-6)
 
 
 def test_ppo():
@@ -96,7 +108,10 @@ def test_ppo():
 
 
 def main():
-    print("1. PPO smoke")
+    print("1. PPO GAE targets")
+    test_gae_targets_keep_critic_returns_unnormalized()
+    print("  [OK] Critic returns use raw GAE targets")
+    print("2. PPO smoke")
     test_ppo()
     print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
     return 1 if BAD else 0
