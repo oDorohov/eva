@@ -79,6 +79,27 @@ def main() -> int:
 
     last_tel = time.monotonic()
 
+    # трекинг «максимумов»: до какой амплитуды модель доводит суставы
+    nj = len(env._jaddr)
+    max_abs_action = np.zeros(nj)
+    q_min = np.full(nj, np.inf)
+    q_max = np.full(nj, -np.inf)
+
+    def track(action):
+        nonlocal q_min, q_max
+        max_abs_action[:] = np.maximum(
+            max_abs_action, np.abs(np.asarray(action, dtype=float)))
+        q = np.array([env.data.qpos[a] for a in env._jaddr])
+        q_min = np.minimum(q_min, q)
+        q_max = np.maximum(q_max, q)
+
+    def max_report():
+        travel = np.degrees(q_max - q_min)
+        top = np.argsort(-max_abs_action)[:5]
+        parts = ["j%d: |a|max=%.2f ход=%.0f°"
+                 % (j, max_abs_action[j], travel[j]) for j in top]
+        return "  ".join(parts)
+
     def key_callback(keycode):
         if keycode == ord("R"):
             reset_episode()
@@ -93,6 +114,7 @@ def main() -> int:
                 obs = env.observation()
                 action, _, _ = policy.act(
                     obs, goal, history, deterministic=True)
+                track(action)
                 env.set_targets(action_to_targets(
                     action, env.joint_lo, env.joint_hi))
                 mujoco.mj_step(env.model, env.data)
@@ -106,7 +128,7 @@ def main() -> int:
                     break
             viewer.sync()
             now = time.monotonic()
-            if now - last_tel >= 2.0:
+            if now - last_tel >= 2.0:  # телеметрия + максимумы
                 last_tel = now
                 r_on, l_on = env.feet_on_floor()
                 print("t=%.1f с  таз=%.3f м  наклон=%.0f°  fallen=%s  "
@@ -114,6 +136,8 @@ def main() -> int:
                       % (env.data.time, env.pelvis_height(),
                          env.trunk_tilt_deg(), env.is_fallen(),
                          r_on, l_on, goal_family), flush=True)
+                print("максимумы: " + max_report(), flush=True)
+    print("итог по суставам: " + max_report(), flush=True)
     return 0
 
 
