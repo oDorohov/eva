@@ -209,8 +209,9 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 # Curriculum меняет стартовую сложность только на границе
                 # эпизода конкретной среды. Нельзя сбрасывать физику посреди
                 # rollout: такой переход не является MDP transition.
-                for queue in stage_queues:
-                    if not queue or queue[-1] != ver:
+                for j, queue in enumerate(stage_queues):
+                    last_target = queue[-1] if queue else env_stages[j]
+                    if ver > last_target:
                         queue.append(ver)
             elif cmd == "weights":
                 if ver not in pending_weights:
