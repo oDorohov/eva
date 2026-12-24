@@ -83,7 +83,7 @@ def test_standing_reward():
 
 
 def test_height_band():
-    """Присед/сидение (таз вне диапазона) — базового бонуса нет."""
+    """Низкий таз снижает высотную часть, но не обнуляет весь сигнал."""
     env = FakeEnv(height=0.50)
     r = step_reward(0, env, EpisodeState())
     expect = 0.5 * (1.0 - 5.0 / 45.0)  # tilt bonus + partial quality; height quality is zero
@@ -98,7 +98,7 @@ def test_height_band():
 
 
 def test_feet_required():
-    """Одна стопа не на полу — базового бонуса нет («на коленях» не succeeds)."""
+    """Частичный контакт сохраняет сигнал, но не засчитывает критерий standing."""
     env = FakeEnv(feet=(True, False))
     r = step_reward(0, env, EpisodeState())
     graded = 1.5 * (1.0 - 5.0 / 45.0)
