@@ -1,0 +1,8 @@
+# артефакты обучения и симуляции
+runs/
+MUJOCO_LOG.TXT
+*.tmp
+
+# кэши Python
+__pycache__/
+*.pyc
