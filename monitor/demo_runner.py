@@ -45,12 +45,14 @@ def run_demo(ckpt_path: str, bus_name: str | None = None,
                              for k, v in ck["policy"].items()})
         net.eval()
         initial_pose(stage, env)
+        ep_t0 = env.data.time
         goal, family = sample_pose_goal(env, rng, ep)
         goal_ep = start_pose_episode(env, goal, family)
         history = np.zeros((HISTORY_LEN, HISTORY_FRAME_DIM), dtype=np.float32)
     else:
         policy = StubPolicy(seed)
         env.reset(stand=True)
+        ep_t0 = env.data.time
         goal = policy.new_episode_goal(env)
         env.set_targets(goal)
 
@@ -69,11 +71,11 @@ def run_demo(ckpt_path: str, bus_name: str | None = None,
         steps += 1
         if is_learned:
             history = push_history(history, obs, action)
-            reward, info = pose_step_reward(env, goal_ep)
+            step_r, info = pose_step_reward(env, goal_ep)
+            reward += step_r
             fallen = info["fallen"]
             episode_done = fallen or env.data.time - ep_t0 >= 10.0
         else:
-            reward += step_reward(stage, env, None) if False else 0.0
             fallen = env.is_fallen()
             episode_done = fallen or env.data.time - ep_t0 >= EPISODE_MAX_S[
                 STAGE_NAMES[stage]]
@@ -91,11 +93,13 @@ def run_demo(ckpt_path: str, bus_name: str | None = None,
             ep += 1
             if is_learned:
                 initial_pose(stage, env)
+                ep_t0 = env.data.time
                 goal, family = sample_pose_goal(env, rng, ep)
                 goal_ep = start_pose_episode(env, goal, family)
                 history.fill(0.0)
             else:
                 env.reset(stand=True)
+                ep_t0 = env.data.time
                 goal = policy.demo_goal if policy.demo_goal is not None else goal
                 env.set_targets(goal)
             reward = 0.0
