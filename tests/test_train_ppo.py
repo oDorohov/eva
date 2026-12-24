@@ -47,6 +47,29 @@ def collect(policy, env, T=200):
 
 
 
+
+def test_squashed_actions_match_ppo_logprob():
+    torch.manual_seed(17)
+    policy = ActorCritic()
+    obs = np.zeros(OBS_DIM, dtype=np.float32)
+    action, old_logp, _ = policy.act(obs)
+    assert action.shape == (65,)
+    assert np.all(np.abs(action) < 1.0)
+    with torch.no_grad():
+        dist, _ = policy.dist(torch.as_tensor(obs).unsqueeze(0))
+        new_logp = policy.squashed_log_prob(
+            dist, torch.as_tensor(action).unsqueeze(0))
+    assert np.isfinite(old_logp)
+    assert torch.allclose(new_logp, torch.tensor([old_logp]), atol=1e-5)
+
+
+def test_squashed_actions_never_need_environment_clipping():
+    torch.manual_seed(23)
+    policy = ActorCritic()
+    for _ in range(32):
+        action, _, _ = policy.act(np.zeros(OBS_DIM, dtype=np.float32))
+        assert np.all(action >= -1.0) and np.all(action <= 1.0)
+
 def test_gae_targets_keep_critic_returns_unnormalized():
     rewards = torch.tensor([[1.0], [2.0]])
     values = torch.tensor([[10.0], [20.0]])
@@ -108,10 +131,14 @@ def test_ppo():
 
 
 def main():
-    print("1. PPO GAE targets")
+    print("1. Squashed Gaussian action/log-probability")
+    test_squashed_actions_match_ppo_logprob()
+    test_squashed_actions_never_need_environment_clipping()
+    print("  [OK] bounded actions and corrected log-probability")
+    print("2. PPO GAE targets")
     test_gae_targets_keep_critic_returns_unnormalized()
     print("  [OK] Critic returns use raw GAE targets")
-    print("2. PPO smoke")
+    print("3. PPO smoke")
     test_ppo()
     print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
     return 1 if BAD else 0
