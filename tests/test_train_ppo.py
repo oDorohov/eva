@@ -102,6 +102,15 @@ def test_actor_critic_respects_configured_initial_std():
     assert np.isclose(float(policy.log_std.exp()), 0.12, atol=1e-6)
 
 
+def test_ppo_config_matches_120hz_control_horizon():
+    cfg = PPOCfg()
+    assert cfg.gamma == 0.999
+    assert cfg.lam == 0.995
+    assert cfg.learning_rate == 1e-4
+    assert cfg.target_kl == 0.015
+    assert cfg.clip == 0.15
+
+
 
 def test_goal_and_history_condition_the_policy():
     torch.manual_seed(101)
@@ -124,7 +133,8 @@ def test_goal_and_history_condition_the_policy():
 def test_goal_history_ppo_update_is_finite():
     torch.manual_seed(102)
     policy = ActorCritic()
-    opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    cfg = PPOCfg()
+    opt = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
     T, B = 8, 2
     obs = torch.randn(T, B, OBS_DIM)
     goal = torch.randn(T, B, GOAL_DIM)
@@ -143,14 +153,17 @@ def test_goal_history_ppo_update_is_finite():
         "rew": torch.randn(T, B), "done": torch.zeros(T, B),
         "last_value": torch.zeros(B),
     }
-    stats = ppo_update(buf, policy, opt, PPOCfg())
+    stats = ppo_update(buf, policy, opt, cfg)
     assert all(np.isfinite(list(stats.values())))
+    assert 1 <= stats["epochs_completed"] <= cfg.epochs
+    assert stats["approx_kl"] >= 0.0
 
 
 def test_ppo():
     torch.manual_seed(0)
     policy = ActorCritic()
-    opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    cfg = PPOCfg()
+    opt = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
     env = EvaBodyEnv()
     buf = collect(policy, env, 200)
     env.reset(stand=True)
@@ -172,7 +185,7 @@ def test_ppo():
           and torch.isfinite(adv).all())
     buf1 = {k: v.unsqueeze(1) for k, v in buf.items()}
     params_before = [p.detach().clone() for p in policy.parameters()]
-    s1 = ppo_update(buf1, policy, opt, PPOCfg())
+    s1 = ppo_update(buf1, policy, opt, cfg)
     params_changed = any(
         not torch.equal(before, after.detach())
         for before, after in zip(params_before, policy.parameters()))
@@ -185,7 +198,7 @@ def test_ppo():
           f"ratio={s1['initial_ratio_mean']:.6f}")
     check("ppo_update: параметры Actor/Critic реально изменились",
           params_changed)
-    s2 = ppo_update(buf1, policy, opt, PPOCfg())
+    s2 = ppo_update(buf1, policy, opt, cfg)
     check("ppo_update: второй апдейт конечен",
           all(np.isfinite(list(s2.values()))), str(s2))
     a, lp, v = policy.act(env.observation(), deterministic=True)
