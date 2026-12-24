@@ -85,7 +85,7 @@ class EpisodeState:
 
 
 def _is_standing(env) -> bool:
-    """Устойчивое стояние: вертикаль + таз в диапазоне + обе стопы на полу."""
+    """Стойка: таз и грудная клетка вертикальны, таз в диапазоне, обе стопы на полу."""
     if env.is_fallen():
         return False
     if (env.trunk_tilt_deg() >= UPRIGHT_TILT
