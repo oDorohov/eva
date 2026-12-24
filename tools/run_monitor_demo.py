@@ -38,6 +38,9 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--warm-start", default=None,
                     help="путь к ckpt_<N>.pt: дообучение с прошлых весов")
+    ap.add_argument("--ent-coef", type=float, default=None,
+                    help="override PPO entropy coefficient (exploration "
+                         "pressure); default keeps PPOCfg.ent_coef")
     ap.add_argument("--pushes", action="store_true",
                     help="эксперимент «возмущения»: случайные толчки во "
                          "время обучения + награда за активное "
@@ -54,11 +57,12 @@ def main() -> int:
     demo_q = Queue()
 
     trainer = Process(target=_run_trainer,
-                      # позиция 10 = policy_mode ("ppo"), 11 = pushes:
-                      # процесс стартует через args-кортеж, не kwargs
+                      # позиция 10 = policy_mode ("ppo"), 11 = pushes,
+                      # 12 = ent_coef: процесс стартует через args-кортеж,
+                      # не kwargs
                       args=(run_dir, a.workers, a.envs, a.seed, bus_train.name,
                             10 ** 9, cmd_q, ep_q, a.warm_start, None, "ppo",
-                            a.pushes),
+                            a.pushes, a.ent_coef),
                       daemon=False)
     trainer.start()
 
