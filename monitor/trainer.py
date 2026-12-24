@@ -349,7 +349,9 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 rec = {"worker": worker_id, "env": j, "ep": ep_ids[j],
                        "reward": round(ep_rew[j], 3),
                        "length": round(t, 3),
-                       "balance_s": round(eps[j].best_upright_time, 3),
+                       "balance_s": round(
+                           goal_eps[j].hold_s if policy_mode == "ppo"
+                           else eps[j].best_upright_time, 3),
                        "upright_total_s": round(eps[j].total_upright_time, 3),
                        "falls": falls[j],
                        "success": succ, "stage": env_stages[j]}
