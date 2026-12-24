@@ -66,6 +66,25 @@ class EvaBodyEnv:
             self.model, mujoco.mjtObj.mjOBJ_JOINT, n)] for n in JOINT_NAMES]
         self._act = [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR,
                                        f"a_{n}") for n in JOINT_NAMES]
+        # Нормирование усилий по реальным forcerange приводов.
+        # Все 65 приводов — одноосевые position actuators с gear=1.
+        self._act_force_limit = np.max(
+            np.abs(self.model.actuator_forcerange[self._act]), axis=1)
+        if np.any(self._act_force_limit <= 0):
+            raise ValueError("у каждого привода должен быть ненулевой forcerange")
+        self._actuator_groups = {
+            "legs": np.array([i for i, n in enumerate(JOINT_NAMES)
+                              if n.startswith(("hip_", "knee_", "ankle_", "toe_"))]),
+            "torso": np.array([i for i, n in enumerate(JOINT_NAMES)
+                               if n.startswith(("spine", "chest", "neck"))]),
+            "arms": np.array([i for i, n in enumerate(JOINT_NAMES)
+                              if n.startswith(("shoulder_", "elbow_", "forearm_",
+                                               "wrist_", "index_", "middle_",
+                                               "ring_", "little_", "thumb_"))]),
+        }
+        grouped = np.concatenate(list(self._actuator_groups.values()))
+        if sorted(grouped.tolist()) != list(range(len(JOINT_NAMES))):
+            raise ValueError("группы приводов должны покрывать все 65 суставов ровно один раз")
         # стопы и пол — для наград и наблюдения (standing, docs/09 § 3):
         self._floor_gid = mujoco.mj_name2id(
             self.model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
@@ -162,6 +181,35 @@ class EvaBodyEnv:
 
     def joint_velocities(self) -> np.ndarray:
         return np.array([self.data.qvel[d] for d in self._jvel])
+
+    def actuator_effort(self) -> dict:
+        """Снимок усилий приводов, нормированных по их forcerange.
+
+        Это физическая метрика нагрузки сервоприводов, а не оценка
+        метаболической энергии человека. Для каждого привода берётся
+        |actuator_force| / max(|forcerange|); затем считаются среднее
+        абсолютное значение, RMS и пик. Групповые значения позволяют
+        сравнивать ноги, корпус и руки без перекоса из-за числа суставов.
+
+        Вызывать после mj_step() или mj_forward(), чтобы MuJoCo обновил
+        data.actuator_force. Метод не меняет состояние симуляции.
+        """
+        raw = np.abs(np.asarray(self.data.actuator_force)[self._act])
+        normalized = np.clip(raw / self._act_force_limit, 0.0, 1.0)
+
+        def summarize(values: np.ndarray) -> dict:
+            return {
+                "mean_abs": float(np.mean(values)),
+                "rms": float(np.sqrt(np.mean(np.square(values)))),
+                "peak": float(np.max(values)),
+            }
+
+        result = summarize(normalized)
+        result["groups"] = {
+            name: summarize(normalized[indices])
+            for name, indices in self._actuator_groups.items()
+        }
+        return result
 
     # --- стопы и пол (standing, docs/09 § 3) ------------------------------
     def feet_on_floor(self) -> tuple:
