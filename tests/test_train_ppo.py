@@ -7,8 +7,9 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from sim.env import EvaBodyEnv  # noqa: E402
-from train.ppo import (OBS_DIM, ActorCritic, PPOCfg, action_to_targets,  # noqa: E402
-                       gae, gae_targets, ppo_update)
+from train.ppo import (OBS_DIM, ACT_DIM, GOAL_DIM, HISTORY_LEN,
+                       HISTORY_FRAME_DIM, ActorCritic, PPOCfg,
+                       action_to_targets, gae, gae_targets, ppo_update)
 from train.stages import EpisodeState, initial_pose, step_reward  # noqa: E402
 
 OK, BAD = [], []
@@ -101,6 +102,51 @@ def test_actor_critic_respects_configured_initial_std():
     assert np.isclose(float(policy.log_std.exp()), 0.12, atol=1e-6)
 
 
+
+def test_goal_and_history_condition_the_policy():
+    torch.manual_seed(101)
+    policy = ActorCritic()
+    obs = np.zeros(OBS_DIM, dtype=np.float32)
+    history = np.zeros((HISTORY_LEN, HISTORY_FRAME_DIM), dtype=np.float32)
+    goal_a = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal_b = goal_a.copy()
+    goal_b[0] = 0.4
+    goal_b[65] = 1.0
+    a1, _, _ = policy.act(obs, goal_a, history, deterministic=True)
+    a2, _, _ = policy.act(obs, goal_b, history, deterministic=True)
+    assert a1.shape == (ACT_DIM,)
+    assert not np.allclose(a1, a2)
+    history[-1, 0] = 0.8
+    a3, _, _ = policy.act(obs, goal_a, history, deterministic=True)
+    assert not np.allclose(a1, a3)
+
+
+def test_goal_history_ppo_update_is_finite():
+    torch.manual_seed(102)
+    policy = ActorCritic()
+    opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    T, B = 8, 2
+    obs = torch.randn(T, B, OBS_DIM)
+    goal = torch.randn(T, B, GOAL_DIM)
+    history = torch.randn(T, B, HISTORY_LEN, HISTORY_FRAME_DIM)
+    with torch.no_grad():
+        dist, values = policy.dist(
+            obs.reshape(-1, OBS_DIM),
+            goal.reshape(-1, GOAL_DIM),
+            history.reshape(-1, HISTORY_LEN, HISTORY_FRAME_DIM))
+        actions = torch.tanh(dist.sample())
+        logp = policy.squashed_log_prob(dist, actions)
+    buf = {
+        "obs": obs, "goal": goal, "history": history,
+        "acts": actions.reshape(T, B, ACT_DIM),
+        "logp": logp.reshape(T, B), "value": values.reshape(T, B),
+        "rew": torch.randn(T, B), "done": torch.zeros(T, B),
+        "last_value": torch.zeros(B),
+    }
+    stats = ppo_update(buf, policy, opt, PPOCfg())
+    assert all(np.isfinite(list(stats.values())))
+
+
 def test_ppo():
     torch.manual_seed(0)
     policy = ActorCritic()
@@ -170,7 +216,9 @@ def main():
     test_gae_targets_keep_critic_returns_unnormalized()
     test_gae_keeps_parallel_environments_independent_and_bootstraps()
     test_actor_critic_respects_configured_initial_std()
-    print("  [OK] per-environment GAE, bootstrap and configured std")
+    test_goal_and_history_condition_the_policy()
+    test_goal_history_ppo_update_is_finite()
+    print("  [OK] per-environment GAE, bootstrap, goal/history conditioning")
     print("3. PPO smoke")
     test_ppo()
     print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
