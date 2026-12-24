@@ -45,11 +45,111 @@ def aggregate(run_dir: str, max_episodes: int = MAX_EPISODES_SHOWN) -> dict:
                     events.append(rec)
                 elif t in ("run_start", "run_end"):
                     run_info = rec
-    episodes = episodes[-max_episodes:]
+    all_episodes = episodes
+    episodes = all_episodes[-max_episodes:]
     ck_dir = os.path.join(run_dir, "ckpts")
     ckpts = sorted(os.listdir(ck_dir)) if os.path.isdir(ck_dir) else []
     return {"run": run_info, "episodes": episodes, "updates": updates,
-            "events": events[-50:], "ckpts": ckpts}
+            "events": events[-50:], "ckpts": ckpts,
+            "total_episodes": len(all_episodes)}
+
+
+def build_snapshot(run_dir: str) -> dict:
+    """Create a compact, paste-friendly snapshot without writing any files."""
+    data = aggregate(run_dir, max_episodes=10000)
+    episodes = data["episodes"]
+    updates = data["updates"]
+    recent_eps = episodes[-200:]
+    recent_updates = updates[-100:]
+
+    def mean(rows, key):
+        values = [float(row[key]) for row in rows
+                  if isinstance(row.get(key), (int, float))]
+        return round(sum(values) / len(values), 6) if values else None
+
+    families = {}
+    for family in sorted({e.get("goal_family", "unknown")
+                          for e in episodes}):
+        rows = [e for e in episodes if e.get("goal_family", "unknown") == family]
+        split = max(1, len(rows) // 2)
+        early, late = rows[:split], rows[split:] or rows[-1:]
+        families[family] = {
+            "episodes": len(rows),
+            "pose_error_early": mean(early, "pose_error_mean"),
+            "pose_error_late": mean(late, "pose_error_mean"),
+            "pose_potential_early": mean(early, "pose_potential_mean"),
+            "pose_potential_late": mean(late, "pose_potential_mean"),
+            "goal_hold_max_s": max(
+                (float(e.get("goal_hold_s", 0) or 0) for e in rows),
+                default=0.0),
+            "success_rate": mean(rows, "success"),
+            "falls_rate": mean(
+                [{"fallen": 1 if (e.get("falls", 0) or 0) > 0 else 0}
+                 for e in rows], "fallen"),
+        }
+
+    latest_update = recent_updates[-1] if recent_updates else {}
+    return {
+        "format": "eva-metrics-snapshot-v1",
+        "captured_at": __import__("datetime").datetime.now().astimezone().isoformat(),
+        "run_dir": os.path.abspath(run_dir),
+        "run": data["run"],
+        "totals": {
+            "episodes_in_log": data["total_episodes"],
+            "updates": len(updates),
+            "checkpoints": data["ckpts"],
+        },
+        "latest": {
+            "update": latest_update.get("update"),
+            "reward_mean20": latest_update.get("reward_mean20"),
+            "success_rate20": latest_update.get("success_rate20"),
+            "falls_sum20": latest_update.get("falls_sum20"),
+            "updates_per_s": latest_update.get("updates_per_s"),
+            "approx_kl": latest_update.get("ppo_approx_kl"),
+            "clip_fraction": latest_update.get("ppo_clip_fraction"),
+            "policy_std": latest_update.get("ppo_policy_std"),
+        },
+        "recent_episode_summary": {
+            "count": len(recent_eps),
+            "reward_mean": mean(recent_eps, "reward"),
+            "pose_error_mean": mean(recent_eps, "pose_error_mean"),
+            "pose_error_min": min(
+                (float(e["pose_error_min"]) for e in recent_eps
+                 if isinstance(e.get("pose_error_min"), (int, float))),
+                default=None),
+            "pose_potential_mean": mean(recent_eps, "pose_potential_mean"),
+            "pose_potential_max": max(
+                (float(e.get("pose_potential_max", 0) or 0)
+                 for e in recent_eps), default=None),
+            "goal_hold_max_s": max(
+                (float(e.get("goal_hold_s", 0) or 0)
+                 for e in recent_eps), default=0.0),
+            "upright_total_s_max": max(
+                (float(e.get("upright_total_s", 0) or 0)
+                 for e in recent_eps), default=0.0),
+            "success_rate": mean(recent_eps, "success"),
+            "falls_rate": mean(
+                [{"fallen": 1 if (e.get("falls", 0) or 0) > 0 else 0}
+                 for e in recent_eps], "fallen"),
+        },
+        "goal_families": families,
+        "recent_episodes": recent_eps[-100:],
+        "recent_updates": recent_updates[-50:],
+        "notes": {
+            "episode_window": "last 200 episodes for summary",
+            "raw_episodes": "last 100 episodes",
+            "raw_updates": "last 50 PPO updates",
+            "metric_direction": {
+                "pose_error": "lower_is_better",
+                "pose_potential": "higher_is_better",
+                "goal_hold_s": "higher_is_better",
+                "success_rate": "higher_is_better",
+                "falls_rate": "lower_is_better",
+                "approx_kl": "diagnostic",
+                "clip_fraction": "diagnostic",
+            },
+        },
+    }
 
 
 PAGE = """<!doctype html>
@@ -75,6 +175,7 @@ PAGE = """<!doctype html>
   <button onclick="cmd('pause')">Пауза</button>
   <button onclick="cmd('resume')">Продолжить</button>
   <button onclick="cmd('saveckpt')">Save checkpoint…</button>
+  <button onclick="copySnapshot()">Скопировать снимок JSON</button>
   <button onclick="cmd('demo')">Смотреть демо</button>
   <button onclick="cmd('stop')">Стоп (+save)</button>
   <span id="state"></span>
@@ -94,6 +195,25 @@ PAGE = """<!doctype html>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
 </main>
 <script>
+async function copySnapshot(){
+ const state=document.getElementById('state');
+ try{
+   const r=await fetch('/api/snapshot');
+   if(!r.ok)throw new Error('HTTP '+r.status);
+   const snapshot=await r.json();
+   const payload=JSON.stringify(snapshot,null,2);
+   if(navigator.clipboard && window.isSecureContext){
+     await navigator.clipboard.writeText(payload);
+   }else{
+     const box=document.createElement('textarea');
+     box.value=payload;box.style.position='fixed';box.style.opacity='0';
+     document.body.appendChild(box);box.select();
+     const copied=document.execCommand('copy');box.remove();
+     if(!copied)throw new Error('браузер запретил доступ к буферу');
+   }
+   state.textContent='JSON скопирован ('+payload.length.toLocaleString()+' символов)';
+ }catch(e){state.textContent='Не удалось скопировать JSON: '+e.message;}
+}
 async function cmd(c){
  const state=document.getElementById('state');
  try{
@@ -149,7 +269,15 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path.startswith("/api/metrics"):
+        if self.path.startswith("/api/snapshot"):
+            body = json.dumps(build_snapshot(self.run_dir),
+                              ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path.startswith("/api/metrics"):
             body = json.dumps(aggregate(self.run_dir),
                               ensure_ascii=False).encode("utf-8")
             self.send_response(200)
