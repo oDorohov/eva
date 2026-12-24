@@ -70,7 +70,8 @@ def test_goal_success_requires_holding_pose_and_contacts():
     assert info["root_height_error"] < 1e-6
     assert info["contact_error"] < 1e-6
     assert info["stable"]
-    assert info["stability_score"] > 0.99
+    assert 0.0 < info["stability_score"] <= 1.0
+    assert info["dynamic_margin_m"] >= 0.015
 
 
 def test_fall_is_a_terminal_negative_reward():
