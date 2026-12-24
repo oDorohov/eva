@@ -73,7 +73,7 @@ def sample_pose_goal(env, rng: np.random.Generator,
     return goal, "+".join(sorted(selected))
 
 
-def _goal_errors(env, goal: np.ndarray) -> tuple[float, float, float]:
+def _goal_errors(env, goal: np.ndarray) -> tuple[float, float, float, float]:
     actual = _angles_to_normalized(env.joint_angles(),
                                    env.joint_lo, env.joint_hi)
     target = goal[JOINT_TARGET]
