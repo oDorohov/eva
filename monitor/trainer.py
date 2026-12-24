@@ -471,6 +471,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     last_auto = time.monotonic()
     streams = {(i, j): [] for i in range(n_workers) for j in range(n_envs)}
     streams_ep = {(i, j): [] for i in range(n_workers) for j in range(n_envs)}
+    pending_stages = []
     ep_paths = [os.path.join(run_dir, f"ep_{i}.jsonl")
                 for i in range(n_workers)]
     ep_offs = [0] * n_workers
@@ -557,6 +558,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                 raise StopIteration
 
     def drain_episodes():
+        nonlocal pending_stages
         """Съесть эпизоды из ep_q в каноническом порядке и записать.
 
         Порядок потребления канонический (round-robin по (worker, env)),
@@ -598,8 +600,15 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                 log_rec({"type": "episode", **rec, "ts": time.time()})
                 new_stage = curriculum.record(rec["success"])
                 if new_stage != rec["stage"]:
-                    for ch in wcmds:
-                        ch.put("stage", new_stage)
+                    if policy_mode == "ppo":
+                        # Доставляем curriculum-команду только на policy
+                        # barrier, а не посреди сбора rollout: иначе момент
+                        # перехода зависел бы от скорости мониторинга.
+                        if not pending_stages or pending_stages[-1] != new_stage:
+                            pending_stages.append(new_stage)
+                    else:
+                        for ch in wcmds:
+                            ch.put("stage", new_stage)
                     log_rec({"type": "event", "ts": time.time(),
                              "msg": f"stage -> {STAGE_NAMES[new_stage]}"})
             if not any(streams_ep.values()):
@@ -720,6 +729,10 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                 stats = ppo_update(buf, policy, opt, ppo_cfg)
                 t2 = time.monotonic()
                 update += 1
+                for stage_value in pending_stages:
+                    for ch in wcmds:
+                        ch.put("stage", stage_value)
+                pending_stages.clear()
                 broadcast_weights()
                 t3 = time.monotonic()
                 if os.environ.get("EVA_WDBG"):
