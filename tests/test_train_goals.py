@@ -174,6 +174,14 @@ def test_support_state_uses_real_contacts_and_com_motion():
     assert support["com_velocity_xy"].shape == (2,)
     assert support["capture_point"].shape == (2,)
 
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    root_dof = env.model.jnt_dofadr[root_id]
+    env.data.qvel[root_dof] = 1.0
+    mujoco.mj_forward(env.model, env.data)
+    moving = env.support_state()
+    assert moving["dynamic_margin"] < support["dynamic_margin"]
+
 
 def test_support_hull_reports_torso_contacts_when_present():
     env = EvaBodyEnv()
@@ -224,6 +232,12 @@ def test_explicit_transition_mode_prevents_false_fall_during_stand_up():
 def test_pose_episode_carries_transition_intent_without_changing_goal_tensor():
     env = EvaBodyEnv()
     env.reset(stand=True)
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    env.data.qpos[qadr + 2] = 0.08
+    env.data.qpos[qadr + 3:qadr + 7] = [0.70710678, 0.0, 0.70710678, 0.0]
+    mujoco.mj_forward(env.model, env.data)
     goal = np.zeros(GOAL_DIM, dtype=np.float32)
     goal[JOINT_MASK] = 1.0
     goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
@@ -235,4 +249,7 @@ def test_pose_episode_carries_transition_intent_without_changing_goal_tensor():
         env, goal, "stand-up-transition", transition_allowed=True)
     assert episode.transition_allowed
     assert episode.goal.shape == (GOAL_DIM,)
+    _, info = pose_step_reward(env, episode)
+    assert not info["fallen"]
+    assert info["transition_allowed"]
 
