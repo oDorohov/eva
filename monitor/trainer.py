@@ -45,7 +45,7 @@ from monitor.ctrl import CtrlChannel  # noqa: E402
 from sim.env import EvaBodyEnv  # noqa: E402
 from train.ppo import (ACT_DIM, OBS_DIM, GOAL_DIM, HISTORY_LEN,
                        HISTORY_FRAME_DIM, ARCHITECTURE_VERSION,
-                       ActorCritic, PPOCfg, action_to_targets,
+                       ActorCritic, PPOCfg, make_ppo_optimizer, action_to_targets,
                        push_history, ppo_update)  # noqa: E402
 from train.goals import (sample_pose_goal, start_pose_episode,
                          pose_step_reward)  # noqa: E402
@@ -542,7 +542,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     policy = ActorCritic(
         init_log_std=ppo_cfg.init_log_std).to(device)
     torch.set_num_threads(1)
-    opt = torch.optim.Adam(policy.parameters(), lr=ppo_cfg.learning_rate)
+    opt = make_ppo_optimizer(policy, ppo_cfg)
     log_rec({"type": "event", "ts": time.time(),
              "msg": f"PPO learner device: {device}"})
     if warm_start:
