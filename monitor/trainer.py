@@ -754,7 +754,12 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                          "falls_sum20": int(sum(r["falls"] for r in recent))
                          if recent else 0,
                          "stage": curriculum.stage,
+                         "ppo_policy_loss": round(stats.get("clip", 0.0), 5),
                          "ppo_vf": round(stats.get("vf", 0.0), 4),
+                         "ppo_return_mean": round(
+                             stats.get("return_mean", 0.0), 4),
+                         "ppo_return_std": round(
+                             stats.get("return_std", 0.0), 4),
                          "ppo_initial_approx_kl": round(
                              stats.get("initial_approx_kl", 0.0), 7),
                          "ppo_initial_ratio_mean": round(
