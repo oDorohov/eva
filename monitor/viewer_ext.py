@@ -29,7 +29,7 @@ DEFAULT_XML = r'C:\Users\User\Documents\Strata\Workspace\eva\body\humanoid.xml'
 STALE_S = 1.0
 KEY_TAB = 258           # GLFW_KEY_TAB (специальный ключ, не ASCII-код 9)
 KEY_F = 70
-STAGES = ("balance", "stand-up", "walking")
+from train.stages import STAGE_NAMES as STAGES  # noqa: E402
 
 
 def apply_frame(bus: FrameBus, model, data) -> tuple[dict | None, bool]:
