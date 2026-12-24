@@ -250,6 +250,115 @@ class EvaBodyEnv:
                     res[side] = True
         return res["r"], res["l"]
 
+    def _support_body_category(self, body_id: int) -> str | None:
+        """Classify a body that can physically support EVA against the floor."""
+        name = mujoco.mj_id2name(
+            self.model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
+        if name in ("pelvis", "spine", "chest", "head"):
+            return "torso"
+        if name.startswith(("thigh_", "shank_")):
+            return "legs"
+        if name.startswith("foot_"):
+            return "feet"
+        if name.startswith(("hand_", "index_", "middle_", "ring_",
+                            "little_", "thumb_")):
+            return "hands"
+        if name.startswith(("upperarm_", "forearm_")):
+            return "arms"
+        return None
+
+    @staticmethod
+    def _convex_hull_2d(points: np.ndarray) -> np.ndarray:
+        """Monotonic-chain convex hull, returned counter-clockwise."""
+        pts = sorted(set((float(p[0]), float(p[1])) for p in points))
+        if len(pts) <= 1:
+            return np.asarray(pts, dtype=float).reshape((-1, 2))
+
+        def cross(o, a, b):
+            return ((a[0] - o[0]) * (b[1] - o[1])
+                    - (a[1] - o[1]) * (b[0] - o[0]))
+
+        lower = []
+        for point in pts:
+            while len(lower) >= 2 and cross(lower[-2], lower[-1], point) <= 1e-10:
+                lower.pop()
+            lower.append(point)
+        upper = []
+        for point in reversed(pts):
+            while len(upper) >= 2 and cross(upper[-2], upper[-1], point) <= 1e-10:
+                upper.pop()
+            upper.append(point)
+        return np.asarray(lower[:-1] + upper[:-1], dtype=float)
+
+    @staticmethod
+    def _support_polygon_margin(point: np.ndarray, hull: np.ndarray) -> float:
+        """Signed distance to support hull: positive inside, negative outside."""
+        p = np.asarray(point, dtype=float)
+        if len(hull) == 0:
+            return float("-inf")
+        if len(hull) == 1:
+            return -float(np.linalg.norm(p - hull[0]))
+        if len(hull) == 2:
+            a, b = hull
+            ab = b - a
+            t = float(np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-12),
+                              0.0, 1.0))
+            return -float(np.linalg.norm(p - (a + t * ab)))
+
+        margins = []
+        for i in range(len(hull)):
+            a, b = hull[i], hull[(i + 1) % len(hull)]
+            edge = b - a
+            length = max(float(np.linalg.norm(edge)), 1e-12)
+            margins.append(float((edge[0] * (p[1] - a[1])
+                                  - edge[1] * (p[0] - a[0])) / length))
+        return min(margins)
+
+    def support_state(self) -> dict:
+        """Measure actual floor contacts and static/dynamic balance.
+
+        Contact points include feet, legs, hands, arms, pelvis, torso and
+        head. Dynamic balance uses the linear-inverted-pendulum capture
+        point, so horizontal COM velocity affects the support margin.
+        """
+        points = []
+        categories = set()
+        for i in range(self.data.ncon):
+            contact = self.data.contact[i]
+            if contact.geom1 == self._floor_gid:
+                body_id = int(self.model.geom_bodyid[contact.geom2])
+            elif contact.geom2 == self._floor_gid:
+                body_id = int(self.model.geom_bodyid[contact.geom1])
+            else:
+                continue
+            category = self._support_body_category(body_id)
+            if category is not None:
+                points.append(np.asarray(contact.pos[:2], dtype=float).copy())
+                categories.add(category)
+
+        com = np.asarray(self.data.subtree_com[0], dtype=float)
+        jac = np.zeros((3, self.model.nv), dtype=float)
+        mujoco.mj_jacSubtreeCom(self.model, self.data, jac, 0)
+        com_velocity = jac @ np.asarray(self.data.qvel, dtype=float)
+        hull = self._convex_hull_2d(
+            np.asarray(points, dtype=float).reshape((-1, 2)))
+        com_xy = com[:2].copy()
+        height = max(float(com[2]), 0.05)
+        capture_point = com_xy + com_velocity[:2] / np.sqrt(9.81 / height)
+        support_margin = self._support_polygon_margin(com_xy, hull)
+        dynamic_margin = self._support_polygon_margin(capture_point, hull)
+        return {
+            "contact_count": len(points),
+            "categories": tuple(sorted(categories)),
+            "hull": hull,
+            "com_xy": com_xy,
+            "com_velocity_xy": com_velocity[:2].copy(),
+            "capture_point": capture_point,
+            "support_margin": float(support_margin),
+            "dynamic_margin": float(dynamic_margin),
+            "supported": bool(len(points) > 0),
+        }
+
     def _root_pose(self):
         root_id = mujoco.mj_name2id(
             self.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
@@ -399,19 +508,16 @@ class EvaBodyEnv:
         ])
         target_tilt = self._z_axis_tilt_deg(target_z_axis)
 
-        # Preserve the standing classifier exactly for the current
-        # upright curriculum. Sitting/lying targets opt into task-relative
-        # classification instead of being rejected for their orientation.
-        if float(root_height) >= 0.45 and target_tilt <= 60.0:
+        # Preserve legacy thresholds for an upright standing target.
+        if float(root_height) >= 0.72 and target_tilt <= 45.0:
             return self.is_fallen()
-
-        # Non-upright tasks must not be judged against a permanent standing
-        # posture. Keep only hard numerical/floor safety failures here;
-        # pose error and support are independent task signals.
+        # Sitting, kneeling, lying and transitions are not falls merely
+        # because the body is low or non-vertical. Balance quality is
+        # evaluated separately from terminal failure.
         if (not np.isfinite(self.data.qpos).all()
                 or not np.isfinite(self.data.qvel).all()):
             return True
-        return self.pelvis_height() < 0.02
+        return self.pelvis_height() < -0.05
 
     def com_height(self) -> float:
         return float(self.data.subtree_com[0][2]) if hasattr(self.data, "subtree_com") \
