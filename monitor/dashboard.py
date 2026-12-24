@@ -89,6 +89,7 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Доля эпизодов с падением</h3><canvas id="c7"></canvas></div>
   <div class="card"><h3>PPO: KL и clip fraction</h3><canvas id="c8"></canvas></div>
   <div class="card"><h3>Семейства целевых поз (последние 200)</h3><canvas id="c9"></canvas></div>
+  <div class="card"><h3>PPO: clip fraction</h3><canvas id="c10"></canvas></div>
   <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
 </main>
@@ -110,10 +111,10 @@ function draw(cv,vals,color,fill,min=0,max=1){const c=cv.getContext('2d');const 
  vals.forEach((v,i)=>{const x=30+(vals.length<=1?0:i/(vals.length-1)*(W-36));const y=H-8-(Math.max(min,Math.min(max,v))-min)/(max-min||1)*(H-18);
    i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();
  c.fillStyle='#8fa1b3';c.fillText(Number(vals[vals.length-1]).toFixed(3),W-55,12);}
-function bars(cv,vals){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
- c.clearRect(0,0,W,H);const mx=Math.max(...vals,1);
- vals.forEach((v,i)=>{const w=(W-8)/vals.length;const h=v/mx*(H-14);
- c.fillStyle='#c96f6f';c.fillRect(4+i*w,H-4-h,Math.max(w-2,1),h);});}
+function bars(cv,vals,labels=[]){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
+ c.clearRect(0,0,W,H);if(!vals.length)return;const mx=Math.max(...vals,1),slot=(W-8)/vals.length;
+ vals.forEach((v,i)=>{const h=v/mx*(H-30),x=4+i*slot;c.fillStyle='#7fa8d1';c.fillRect(x,H-22-h,Math.max(slot-3,1),h);
+ c.fillStyle='#9eafbd';c.font='10px system-ui';c.fillText(String(labels[i]??''),x,H-7);c.fillText(String(v),x,H-25-h);});}
 async function poll(){try{const r=await fetch('/api/metrics');const d=await r.json();
  document.getElementById('runinfo').textContent=
    `run ${d.run.run_dir||''} workers=${d.run.workers??'?'} envs=${d.run.envs??'?'} seed=${d.run.seed??'?'}`;
@@ -127,6 +128,7 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??0),'#d18c7f',false,0,2);
  draw(document.getElementById('c7'),roll(e=>e.falls>0?1:0),'#d18c7f',false,0,1);
  draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
+ draw(document.getElementById('c10'),d.updates.slice(-400).map(u=>u.ppo_clip_fraction??0),'#d1c07f',false,0,1);
  const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
  bars(document.getElementById('c9'),Object.keys(fam),Object.values(fam));
  document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
