@@ -137,6 +137,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     falls = [0] * n_envs
     pub_cnt = [0] * n_envs
     publish = (worker_id, -1)
+    paused = False
     # Worker не начинает собирать rollout, пока не загрузит именно v0
     # Trainer. Иначе первый batch будет собран случайной независимой
     # инициализацией ActorCritic и не будет on-policy относительно learner.
@@ -150,9 +151,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
         if cmd == "stop":
             if bus is not None:
                 bus.close()
-            ep_f.close()
             return
-        if cmd == "publish":
+        if cmd == "pause":
+            paused = True
+        elif cmd == "resume":
+            paused = False
+        elif cmd == "publish":
             publish = (worker_id, ver)
         elif cmd == "weights" and ver == 0:
             path = os.path.join(run_dir, "weights", "w_0.npz")
@@ -161,7 +165,6 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 policy.load_state_dict(
                     {k: torch.as_tensor(v) for k, v in data.items()})
                 policy_version = 0
-    paused = False
     ep_ids = [0] * n_envs
     buf = [[] for _ in range(n_envs)]
     ep_rew = [0.0] * n_envs
@@ -217,11 +220,9 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 if os.environ.get("EVA_WDBG"):
                     print(f" w{worker_id} pending+ v{ver}", flush=True)
             elif cmd == "gate_release":
-                # trainer-side watchdog: кольцевой гейт (среда ждёт
-                # веса версии m, а апдейт m ждёт её чанк) — снимаем
-                # ожидание; среда продолжит шагать со старыми весами
-                for j in range(n_envs):
-                    waiting[j] = 0
+                # Устаревшая команда совместимости. В on-policy режиме
+                # barrier нельзя снимать без новых весов.
+                pass
         # снятие гейтов: среде, ожидающей веса версии m, применяем его
         # сразу, как только он пришёл; остальные среды продолжают шагать
         # снятие гейтов: каждой среде, ожидающей веса версии m,
