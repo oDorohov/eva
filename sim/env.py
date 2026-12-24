@@ -579,6 +579,19 @@ class EvaBodyEnv:
         max_tilt = max(self.pelvis_tilt_deg(), self.trunk_tilt_deg())
         return self.pelvis_height() < height_thresh or max_tilt > tilt_thresh
 
+    def is_physics_invalid(self) -> bool:
+        """States that must terminate immediately, with no fall grace.
+
+        NaN/Inf anywhere in the state vector, or the pelvis pushed through
+        the floor safety bound. These are not recoverable balance failures,
+        so the grace window does not apply to them: they end the episode at
+        once regardless of the fall timer.
+        """
+        if (not np.isfinite(self.data.qpos).all()
+                or not np.isfinite(self.data.qvel).all()):
+            return True
+        return self.pelvis_height() < -0.05
+
     def is_fallen_for_goal(self, root_quat, root_height: float,
                            allow_transition: bool = False) -> bool:
         """Classify terminal failure using the requested root configuration.

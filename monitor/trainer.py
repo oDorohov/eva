@@ -392,13 +392,20 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     ep_saw_nearfall[j] = True
             fallen = (bool(pose_info["fallen"]) if policy_mode == "ppo"
                       else env.is_fallen())
+            # Terminate only on a *terminal* fall. With the grace period a
+            # fallen body keeps the episode alive for GRACE_PERIOD_S, so the
+            # raw `fallen` flag no longer ends it; `fallen_terminal` is set
+            # once the window expires (or immediately for NaN/invalid). Stub
+            # mode has no grace and falls back to the raw flag.
+            fallen_terminal = (bool(pose_info.get("fallen_terminal", fallen))
+                               if policy_mode == "ppo" else fallen)
             if fallen and not was_fallen[j]:
                 falls[j] += 1
             was_fallen[j] = fallen
             t = env.data.time - ep_t0[j]
-            done = fallen or t >= (10.0 if policy_mode == "ppo"
-                                   else EPISODE_MAX_S[
-                                       STAGE_NAMES[env_stages[j]]])
+            done = fallen_terminal or t >= (10.0 if policy_mode == "ppo"
+                                            else EPISODE_MAX_S[
+                                                STAGE_NAMES[env_stages[j]]])
             if policy_mode == "ppo":
                 buf[j].append(np.concatenate([
                     o, goals[j], histories[j].reshape(-1), a,

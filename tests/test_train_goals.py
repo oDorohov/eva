@@ -9,9 +9,9 @@ import numpy as np
 from sim.env import EvaBodyEnv, JOINT_NAMES
 from train.ppo import GOAL_DIM, action_to_targets
 from train.goals import (
-    CONTACT_TARGET, JOINT_MASK, JOINT_TARGET, ROOT_HEIGHT, ROOT_QUAT,
-    ROOT_WEIGHT, _angles_to_normalized, _goal_errors, pose_step_reward,
-    sample_pose_goal, start_pose_episode,
+    CONTACT_TARGET, FALL_PENALTY, GRACE_PERIOD_S, JOINT_MASK, JOINT_TARGET,
+    ROOT_HEIGHT, ROOT_QUAT, ROOT_WEIGHT, _angles_to_normalized, _goal_errors,
+    pose_step_reward, sample_pose_goal, start_pose_episode,
 )
 
 
@@ -124,11 +124,78 @@ def test_fall_is_a_terminal_negative_reward():
     episode = start_pose_episode(env, goal, "fall-test")
     env.data.qpos[2] = 0.1
     mujoco.mj_forward(env.model, env.data)
-    reward, info = pose_step_reward(env, episode)
+
+    # First step past the fall threshold: the grace window opens, the body is
+    # marked fallen but the episode is NOT terminal yet and pays no -8.
+    reward, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
     assert info["fallen"]
-    assert not info["stable"]
-    assert reward == -8.0
+    assert not info["fallen_terminal"]
+    assert info["in_grace"]
+    assert info["reward_components"]["fall"] == 0.0
     assert info["hold_s"] == 0.0
+
+    # Held fallen through the whole window: the terminal cost is applied once
+    # when the grace expires and the episode ends.
+    terminal = False
+    for _ in range(int(GRACE_PERIOD_S * 120) + 12):
+        reward, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+        if info["fallen_terminal"]:
+            assert reward == FALL_PENALTY
+            assert info["hold_s"] == 0.0
+            terminal = True
+            break
+    assert terminal
+
+
+def test_grace_recovery_cancels_terminal_fall():
+    # A body that recovers within the grace window is not terminated and the
+    # grace timer resets, so a later fall starts a fresh window.
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = 0.83
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (1, 1, 0, 0, 0, 0)
+    episode = start_pose_episode(env, goal, "grace-recovery")
+
+    env.data.qpos[2] = 0.1
+    mujoco.mj_forward(env.model, env.data)
+    _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert info["fallen"] and not info["fallen_terminal"] and info["in_grace"]
+    assert episode.grace_s > 0.0
+
+    # Recover to an upright, supported state before the window expires.
+    env.reset(stand=True)
+    mujoco.mj_forward(env.model, env.data)
+    _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert not info["fallen"]
+    assert not info["fallen_terminal"]
+    assert not info["in_grace"]
+    assert episode.grace_s == 0.0
+
+
+def test_physics_invalid_bypasses_grace():
+    # Pelvis through the floor is a physically invalid state: it terminates
+    # immediately with the fall cost, with no grace window.
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = 0.83
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (1, 1, 0, 0, 0, 0)
+    episode = start_pose_episode(env, goal, "invalid")
+    env.data.qpos[2] = -0.1
+    mujoco.mj_forward(env.model, env.data)
+
+    reward, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert info["fallen"]
+    assert info["fallen_terminal"]
+    assert not info["in_grace"]
+    assert reward == FALL_PENALTY
 
 
 def test_non_upright_goal_does_not_use_standing_fall_thresholds():

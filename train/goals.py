@@ -43,6 +43,16 @@ NEAR_FALL_MARGIN = -0.08      # danger zone boundary (capture point outside)
 NEAR_FALL_FULL = -0.30        # deep danger: full penalty
 NEAR_FALL_WEIGHT = 2.0        # max penalty rate in the danger zone
 NEAR_FALL_RATE = 0.3          # m/s margin speed for full worse/better
+# --- fall grace period ------------------------------------------------------
+# The first crossing of the fall threshold no longer terminates at once: the
+# simulation keeps running for GRACE_PERIOD_S so the policy can attempt a
+# recovery (return the capture point / catch the body with the legs). The
+# dense progress/balance/near-fall signals keep accruing during the window, so
+# a recovering state is still rewarded. The terminal fall cost is applied
+# once, only if the body is still fallen when the window expires. NaN/Inf and
+# physically invalid states (pelvis through the floor) stay immediate.
+GRACE_PERIOD_S = 0.4          # recovery window after the first fall crossing
+FALL_PENALTY = -8.0           # terminal cost, applied once on an unrecovered fall
 
 _GROUPS = {
     "torso": tuple(n for n in JOINT_NAMES if n.startswith(
@@ -187,6 +197,10 @@ class PoseEpisode:
     recovery_successes: int = 0
     near_fall_seen: bool = False
     near_fall_steps: int = 0
+    # Fall grace-period state: seconds accumulated while the body is fallen
+    # but the episode has not been terminated yet. Reset to 0 on recovery.
+    grace_s: float = 0.0
+    in_grace: bool = False
 
 
 def start_pose_episode(env, goal: np.ndarray, family: str,
@@ -233,6 +247,9 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     fallen = env.is_fallen_for_goal(
         episode.goal[ROOT_QUAT], float(episode.goal[ROOT_HEIGHT]),
         allow_transition=episode.transition_allowed)
+    # Immediate terminations (NaN/Inf, pelvis through the floor): these get no
+    # grace window, unlike an ordinary balance fall.
+    physics_invalid = env.is_physics_invalid()
     reached = (joint_error < 0.09 and root_angle < 0.12
                and height_error < 0.12 and contact_error < 0.15)
 
@@ -270,10 +287,25 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         0.0, 1.0))
     near_fall_active = danger > 0.0
 
-    if fallen:
+    # Fall grace period: the first crossing of the fall threshold starts a
+    # recovery window instead of terminating at once. While the body is fallen
+    # (and physics is still valid) the episode keeps running and the dense
+    # progress/balance/near-fall signals below keep accruing, so a recovering
+    # state is still rewarded. The terminal fall cost is applied once, only if
+    # the body is still fallen when the window expires. Recovery resets it.
+    if fallen and not physics_invalid:
+        episode.in_grace = True
+        episode.grace_s += dt
+    else:
+        episode.in_grace = False
+        episode.grace_s = 0.0
+    grace_expired = episode.grace_s >= GRACE_PERIOD_S
+    fallen_terminal = physics_invalid or (fallen and grace_expired)
+
+    if fallen_terminal:
         episode.hold_s = 0.0
-        components["fall"] = -8.0
-        reward = -8.0
+        components["fall"] = FALL_PENALTY
+        reward = FALL_PENALTY
     else:
         reward = 0.0
         # Potential-difference shaping rewards actual movement toward the
@@ -382,6 +414,9 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "stability_score": stability_score,
         "success": episode.best_hold_s >= 0.5,
         "fallen": fallen,
+        "fallen_terminal": bool(fallen_terminal),
+        "in_grace": bool(episode.in_grace),
+        "grace_s": float(episode.grace_s),
         # --- balance diagnostics -----------------------------------------
         "reward_components": components,
         "dynamic_margin_used": margin,
