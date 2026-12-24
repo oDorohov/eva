@@ -419,9 +419,10 @@ async function cmd(c){
    poll();
  }catch(e){state.textContent='Ошибка: '+e.message;}
 }
-function draw(cv,vals,color,fill,min=0,max=1){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
+function draw(cv,vals,color,fill,min=0,max=1,zeroLine=false){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
  c.clearRect(0,0,W,H);c.strokeStyle='#2a3138';c.strokeRect(.5,.5,W-1,H-1);
  for(let k=0;k<=4;k++){const y=H-8-k*(H-18)/4;c.beginPath();c.moveTo(30,y);c.lineTo(W-4,y);c.stroke();c.fillStyle='#8fa1b3';const v=min+(max-min)*k/4;c.fillText((max-min)>50?Math.round(v).toLocaleString("ru-RU"):v.toFixed(2),2,y+3);}
+  if(zeroLine&&min<0&&max>0){const y0=H-8-(0-min)/(max-min)*(H-18);c.save();c.setLineDash([4,4]);c.strokeStyle="#7fd1ae";c.beginPath();c.moveTo(30,y0);c.lineTo(W-4,y0);c.stroke();c.restore();c.fillStyle="#7fd1ae";c.fillText("цель 0",32,y0-3);}
  if(!vals.length)return;c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
  vals.forEach((v,i)=>{const x=30+(vals.length<=1?0:i/(vals.length-1)*(W-36));const y=H-8-(Math.max(min,Math.min(max,v))-min)/(max-min||1)*(H-18);
    i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();
@@ -457,8 +458,8 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  document.getElementById("progressstatus").textContent=(p.total_points==null?"—":Number(p.total_points).toLocaleString("ru-RU"))+" очков";
   document.getElementById("progresscomponents").textContent=(labels[p.status]||p.status)+(p.recent20_mean==null?"":" · последние 20 эпизодов: в среднем "+p.recent20_mean+" очк./эпизод · предыдущие 40: "+(p.prev_window_mean==null?"—":p.prev_window_mean)+" очк./эпизод");
  const inc=rollAvg(eps.map(e=>e.reward??0));
- {const mn=Math.min(0,...inc),mx=Math.max(0,...inc);
-  draw(document.getElementById("c15"),inc,"#7fd1ae",false,mn===mx?mn-1:mn,mx===mn?mx+1:mx);}
+ {const mn0=Math.min(...inc),mx0=Math.max(...inc);const pad=Math.max((mx0-mn0)*0.15,0.5);
+  draw(document.getElementById("c15"),inc,"#7fd1ae",false,mn0-pad,mx0+pad,true);}
  const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
  bars(document.getElementById('c9'),Object.values(fam),Object.keys(fam));
  document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
