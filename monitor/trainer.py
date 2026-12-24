@@ -202,6 +202,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     stable_total_s = [0.0] * n_envs
     stable_steps = [0] * n_envs
     stability_score_sum = [0.0] * n_envs
+    dynamic_margin_sum = [0.0] * n_envs
+    support_margin_sum = [0.0] * n_envs
+    com_speed_sum = [0.0] * n_envs
+    support_contact_sum = [0.0] * n_envs
+    torso_support_steps = [0] * n_envs
+    arm_support_steps = [0] * n_envs
     need_goal = [True] * n_envs
     steps_cnt = [0] * n_envs
     pending_weights = []
@@ -357,7 +363,15 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 else:
                     stable_current_s[j] = 0.0
                 stability_score_sum[j] += float(pose_info.get("stability_score", 0.0))
-            fallen = env.is_fallen()
+                dynamic_margin_sum[j] += float(pose_info.get("dynamic_margin_m", -1.0))
+                support_margin_sum[j] += float(pose_info.get("support_margin_m", -1.0))
+                com_speed_sum[j] += float(pose_info.get("com_speed_m_s", 0.0))
+                support_contact_sum[j] += float(pose_info.get("support_contact_count", 0))
+                categories = pose_info.get("support_categories", ())
+                torso_support_steps[j] += int("torso" in categories)
+                arm_support_steps[j] += int("arms" in categories)
+            fallen = (bool(pose_info["fallen"]) if policy_mode == "ppo"
+                      else env.is_fallen())
             if fallen and not was_fallen[j]:
                 falls[j] += 1
             was_fallen[j] = fallen
@@ -423,6 +437,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         "balance_total_s": round(stable_total_s[j], 3),
                         "balance_fraction": round(stable_steps[j] / max(1, pose_samples[j]), 4),
                         "stability_score_mean": round(stability_score_sum[j] / max(1, pose_samples[j]), 4),
+                        "dynamic_margin_mean_m": round(dynamic_margin_sum[j] / max(1, pose_samples[j]), 4),
+                        "support_margin_mean_m": round(support_margin_sum[j] / max(1, pose_samples[j]), 4),
+                        "com_speed_mean_m_s": round(com_speed_sum[j] / max(1, pose_samples[j]), 4),
+                        "support_contact_mean": round(support_contact_sum[j] / max(1, pose_samples[j]), 2),
+                        "torso_support_fraction": round(torso_support_steps[j] / max(1, pose_samples[j]), 4),
+                        "arm_support_fraction": round(arm_support_steps[j] / max(1, pose_samples[j]), 4),
                     })
                 if disturbers is not None and disturbers[j].n_pushes:
                     d = disturbers[j]
@@ -455,6 +475,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 stable_total_s[j] = 0.0
                 stable_steps[j] = 0
                 stability_score_sum[j] = 0.0
+                dynamic_margin_sum[j] = 0.0
+                support_margin_sum[j] = 0.0
+                com_speed_sum[j] = 0.0
+                support_contact_sum[j] = 0.0
+                torso_support_steps[j] = 0
+                arm_support_steps[j] = 0
                 need_goal[j] = True
                 if policy_mode == "ppo":
                     global_episode_index = (
