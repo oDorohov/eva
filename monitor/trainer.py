@@ -56,8 +56,8 @@ PUBLISH_HZ = 30
 ROLL_T = 256          # строк transition'ов на один rollout-чанк
 TARGET_ROWS = 2048    # строк transition'ов на один PPO update
 BATCH_EPISODES = 8    # эпизодов на update в stub-режиме
-EPISODE_MAX_S = {"standing-10": 12.0, "standing-30": 35.0,
-                 "standing-60": 70.0}
+EPISODE_MAX_S = {"pose-regions-1": 10.0, "pose-regions-2": 10.0,
+                 "pose-regions-3": 10.0}
 STAGE = 0             # совместимость: начальная стадия
 STAGE_NAMES_T = STAGE_NAMES
 AUTO_SAVE_UPDATES = 500
