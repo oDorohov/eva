@@ -9,7 +9,7 @@ import torch  # noqa: E402
 from sim.env import EvaBodyEnv  # noqa: E402
 from train.ppo import (OBS_DIM, ACT_DIM, GOAL_DIM, HISTORY_LEN,
                        HISTORY_FRAME_DIM, ActorCritic, PPOCfg,
-                       action_to_targets, gae, gae_targets, ppo_update)
+                       action_to_targets, gae, gae_targets, make_ppo_optimizer, ppo_update)
 from train.stages import EpisodeState, initial_pose, step_reward  # noqa: E402
 
 OK, BAD = [], []
@@ -133,11 +133,13 @@ def test_ppo_stops_epochs_when_exact_kl_exceeds_target():
         "last_value": torch.zeros(B),
     }
     cfg = PPOCfg(learning_rate=0.1, target_kl=1e-8, epochs=4)
-    opt = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
+    opt = make_ppo_optimizer(policy, cfg)
     stats = ppo_update(buf, policy, opt, cfg)
     assert stats["early_stopped"] == 1.0
+    assert stats["kl_limited"] == 1.0
     assert stats["epochs_completed"] == 1.0
-    assert stats["approx_kl"] > cfg.target_kl
+    assert stats["approx_kl"] <= cfg.target_kl + 1e-8
+    assert stats["actor_learning_rate"] < cfg.learning_rate
 
 
 
@@ -227,6 +229,20 @@ def test_ppo():
           f"ratio={s1['initial_ratio_mean']:.6f}")
     check("ppo_update: параметры Actor/Critic реально изменились",
           params_changed)
+    check("ppo_update: Critic использует отдельный value trunk",
+          hasattr(policy, "value_fusion"))
+    # A value-only loss must not produce gradients in Actor encoders/trunk.
+    policy.zero_grad(set_to_none=True)
+    _, value_only = policy.dist(
+        torch.randn(4, OBS_DIM), torch.randn(4, GOAL_DIM),
+        torch.randn(4, HISTORY_LEN, HISTORY_FRAME_DIM))
+    value_only.sum().backward()
+    actor_grads = [
+        p.grad for name, p in policy.named_parameters()
+        if not name.startswith(("value_fusion.", "value."))
+    ]
+    check("ppo_update: Critic gradient не проникает в Actor",
+          all(g is None for g in actor_grads))
     s2 = ppo_update(buf1, policy, opt, cfg)
     check("ppo_update: второй апдейт конечен",
           all(np.isfinite(list(s2.values()))), str(s2))
