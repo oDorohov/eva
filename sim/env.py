@@ -483,7 +483,8 @@ class EvaBodyEnv:
         max_tilt = max(self.pelvis_tilt_deg(), self.trunk_tilt_deg())
         return self.pelvis_height() < height_thresh or max_tilt > tilt_thresh
 
-    def is_fallen_for_goal(self, root_quat, root_height: float) -> bool:
+    def is_fallen_for_goal(self, root_quat, root_height: float,
+                           allow_transition: bool = False) -> bool:
         """Classify terminal failure using the requested root configuration.
 
         Upright standing goals retain the legacy height/tilt thresholds.
@@ -509,7 +510,8 @@ class EvaBodyEnv:
         target_tilt = self._z_axis_tilt_deg(target_z_axis)
 
         # Preserve legacy thresholds for an upright standing target.
-        if float(root_height) >= 0.72 and target_tilt <= 45.0:
+        if (not allow_transition and float(root_height) >= 0.72
+                and target_tilt <= 45.0):
             return self.is_fallen()
         # Sitting, kneeling, lying and transitions are not falls merely
         # because the body is low or non-vertical. Balance quality is
