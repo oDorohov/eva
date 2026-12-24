@@ -882,6 +882,12 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                          "ppo_grad_norm": round(stats.get("grad_norm", 0.0), 5),
                          "ppo_epochs_completed": int(stats.get("epochs_completed", 0)),
                          "ppo_early_stopped": bool(stats.get("early_stopped", 0.0)),
+                         "ppo_gamma": ppo_cfg.gamma,
+                         "ppo_lambda": ppo_cfg.lam,
+                         "ppo_learning_rate": ppo_cfg.learning_rate,
+                         "ppo_clip": ppo_cfg.clip,
+                         "ppo_target_kl": ppo_cfg.target_kl,
+                         "ppo_epochs_max": ppo_cfg.epochs,
                          "updates_per_s": round(
                              update / max(time.monotonic() - t_start,
                                           1e-9), 3)})
