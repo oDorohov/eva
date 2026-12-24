@@ -176,7 +176,7 @@ Checkpoint включает веса сети, optimizer, версию конт�
 - `train/ppo.py`: Goal-Conditioned Actor-Critic; отдельные State и Goal Encoder; causal TCN по истории из 8 пар observation/action; Fusion; Actor на 65 суставов и Critic.
 - `train/goals.py`: процедурные цели с масками суставов, root orientation/height и шестью целевыми контактами; прогресс-награда и критерий удержания 0.5 с.
 - `monitor/trainer.py`: per-environment goal/history, сохранение их в rollout, bootstrap с тем же goal/history, PPO update на тех же входах; checkpoint помечается версией архитектуры.
-- `monitor/demo_runner.py`: детерминированное исполнение новой архитектуры.
+- `monitor/demo_runner.py` и `tools/view_policy.py`: детерминированное исполнение новой архитектуры в demo и интерактивном MuJoCo Viewer.
 - Старые standing MLP checkpoint намеренно несовместимы и не могут быть использованы как warm start.
 
 ### Ограничение текущего первого curriculum
