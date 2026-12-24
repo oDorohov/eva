@@ -1,0 +1,140 @@
+"""Procedural pose goals and task reward for EVA's whole-body policy.
+
+The first goal curriculum focuses on reachable partial/full-body poses around
+a stable upright base. It is intentionally not a collection of baked
+animations: each episode samples joint targets, masks and a physical hold goal.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from sim.env import JOINT_NAMES
+from train.ppo import GOAL_DIM
+
+JOINT_TARGET = slice(0, 65)
+JOINT_MASK = slice(65, 130)
+ROOT_QUAT = slice(130, 134)
+ROOT_HEIGHT = 134
+ROOT_WEIGHT = 135
+
+_GROUPS = {
+    "torso": tuple(n for n in JOINT_NAMES if n.startswith(
+        ("spine", "chest", "neck"))),
+    "arms": tuple(n for n in JOINT_NAMES if n.startswith(
+        ("shoulder_", "elbow_", "forearm_", "wrist_"))),
+    "hands": tuple(n for n in JOINT_NAMES if n.startswith(
+        ("index_", "middle_", "ring_", "little_", "thumb_"))),
+    "legs": tuple(n for n in JOINT_NAMES if n.startswith(
+        ("hip_", "knee_", "ankle_", "toe_"))),
+}
+
+
+def _angles_to_normalized(angles, lo, hi):
+    neutral = np.clip(np.zeros_like(lo, dtype=float), lo, hi)
+    pos = np.maximum(hi - neutral, 1e-8)
+    neg = np.maximum(neutral - lo, 1e-8)
+    delta = np.asarray(angles, dtype=float) - neutral
+    return np.where(delta >= 0.0, delta / pos, delta / neg).clip(-1.0, 1.0)
+
+
+def sample_pose_goal(env, rng: np.random.Generator,
+                     episode_index: int = 0) -> tuple[np.ndarray, str]:
+    """Sample a procedural, bounded goal; complexity grows with experience."""
+    # Expand from one body region to combinations, then whole-body goals.
+    max_groups = min(4, 1 + max(0, episode_index) // 1500)
+    count = int(rng.integers(1, max_groups + 1))
+    names = list(_GROUPS)
+    selected = list(rng.choice(names, size=count, replace=False))
+    target = np.zeros(65, dtype=np.float32)
+    mask = np.zeros(65, dtype=np.float32)
+    for group in selected:
+        for name in _GROUPS[group]:
+            i = JOINT_NAMES.index(name)
+            mask[i] = 1.0
+            # Keep early targets in a conservative part of each joint's
+            # legal range. More complex goals are introduced by group mix,
+            # not by immediately commanding extreme joint limits.
+            span = 0.22 if group == "hands" else 0.32
+            target[i] = rng.uniform(-span, span)
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_TARGET] = target
+    goal[JOINT_MASK] = mask
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = 0.83
+    goal[ROOT_WEIGHT] = 0.18
+    return goal, "+".join(sorted(selected))
+
+
+def _goal_errors(env, goal: np.ndarray) -> tuple[float, float, float]:
+    actual = _angles_to_normalized(env.joint_angles(),
+                                   env.joint_lo, env.joint_hi)
+    target = goal[JOINT_TARGET]
+    mask = goal[JOINT_MASK]
+    denom = max(float(mask.sum()), 1.0)
+    joint_error = float((np.abs(actual - target) * mask).sum() / denom)
+
+    root_id = env.model.joint("root").id
+    qadr = env.model.jnt_qposadr[root_id]
+    q = np.asarray(env.data.qpos[qadr + 3:qadr + 7], dtype=float)
+    q /= max(float(np.linalg.norm(q)), 1e-8)
+    q_goal = np.asarray(goal[ROOT_QUAT], dtype=float)
+    q_goal /= max(float(np.linalg.norm(q_goal)), 1e-8)
+    dot = float(np.clip(abs(np.dot(q, q_goal)), 0.0, 1.0))
+    root_angle = float(2.0 * np.arccos(dot) / np.pi)
+    height_error = float(min(abs(env.pelvis_height() - goal[ROOT_HEIGHT]) / 0.4, 1.0))
+    return joint_error, root_angle, height_error
+
+
+def _potential(errors, root_weight: float) -> float:
+    joint_error, root_angle, height_error = errors
+    combined = joint_error + root_weight * (0.5 * root_angle + 0.5 * height_error)
+    return float(np.exp(-4.0 * combined))
+
+
+@dataclass
+class PoseEpisode:
+    goal: np.ndarray
+    family: str
+    previous_potential: float
+    hold_s: float = 0.0
+    best_potential: float = 0.0
+    steps: int = 0
+
+
+def start_pose_episode(env, goal: np.ndarray, family: str) -> PoseEpisode:
+    errors = _goal_errors(env, goal)
+    potential = _potential(errors, float(goal[ROOT_WEIGHT]))
+    return PoseEpisode(goal=goal.copy(), family=family,
+                       previous_potential=potential,
+                       best_potential=potential)
+
+
+def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
+    """Reward goal progress, physical stability and actually holding the pose."""
+    errors = _goal_errors(env, episode.goal)
+    potential = _potential(errors, float(episode.goal[ROOT_WEIGHT]))
+    fallen = env.is_fallen()
+    if fallen:
+        episode.hold_s = 0.0
+        reward = -5.0
+    else:
+        reward = 0.25 * potential
+        reward += 8.0 * (potential - episode.previous_potential)
+        reward -= 0.002 * float(np.mean(np.abs(env.joint_velocities())))
+        joint_error, root_angle, height_error = errors
+        reached = (joint_error < 0.09 and root_angle < 0.12
+                   and height_error < 0.12)
+        episode.hold_s = episode.hold_s + dt if reached else 0.0
+    episode.previous_potential = potential
+    episode.best_potential = max(episode.best_potential, potential)
+    episode.steps += 1
+    return float(reward), {
+        "pose_error": float(errors[0] + float(episode.goal[ROOT_WEIGHT])
+                             * (errors[1] + errors[2])),
+        "pose_potential": potential,
+        "hold_s": episode.hold_s,
+        "success": episode.hold_s >= 0.5,
+        "fallen": fallen,
+    }
