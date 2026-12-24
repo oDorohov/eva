@@ -431,8 +431,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     rec["recovery_s"] = (
                         round(float(np.mean(d.recovery_times)), 3)
                         if d.recovery_times else None)
-                ep_f.write(json.dumps(rec, ensure_ascii=False) + "
-")
+                ep_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 ep_f.flush()
                 if disturbers is not None:
                     disturbers[j].reset(env.data.time)
@@ -539,8 +538,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     fm = open(os.path.join(run_dir, "metrics.jsonl"), "a", encoding="utf-8")
 
     def log_rec(rec):
-        fm.write(json.dumps(rec, ensure_ascii=False) + "
-")
+        fm.write(json.dumps(rec, ensure_ascii=False) + "\n")
         fm.flush()
 
     log_rec({"type": "run_start", "ts": time.time(), "run_dir": run_dir,
@@ -714,8 +712,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     line = f.readline()
                     if not line:
                         break
-                    if not line.endswith("
-"):
+                    if not line.endswith("\n"):
                         f.seek(pos)   # недоросшая строка: подождём
                         break
                     try:
