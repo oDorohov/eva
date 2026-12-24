@@ -185,9 +185,12 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         # A deliberately small, task-relative stability signal. It rewards
         # controlled support without imposing a permanently upright posture.
         reward += 0.10 * stability_score * dt
-        reward -= 0.015 * float(
-            np.mean(np.abs(env.joint_velocities()))) * dt
         if reached:
+            # Damping is useful while holding a completed pose, but must
+            # not punish the movement required to reach or transition
+            # between poses.
+            reward -= 0.015 * float(
+                np.mean(np.abs(env.joint_velocities()))) * dt
             episode.hold_s += dt
             reward += 1.5 * dt  # explicit reward for maintaining the pose
         else:
