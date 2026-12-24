@@ -38,15 +38,15 @@ class PPOCfg:
 
 class ActorCritic(nn.Module):
     def __init__(self, obs_dim: int = OBS_DIM, act_dim: int = ACT_DIM,
-                 hidden: int = 256):
+                 hidden: int = 256,
+                 init_log_std: float = float(np.log(0.3))):
         super().__init__()
         self.trunk = nn.Sequential(
             nn.Linear(obs_dim, hidden), nn.Tanh(),
             nn.Linear(hidden, hidden), nn.Tanh())
         self.mu = nn.Linear(hidden, act_dim)
         self.value = nn.Linear(hidden, 1)
-        self.log_std = nn.Parameter(torch.full((1,), float(
-            np.log(0.3))))
+        self.log_std = nn.Parameter(torch.full((1,), float(init_log_std)))
 
     def forward(self, obs: torch.Tensor):
         h = self.trunk(obs)
@@ -72,6 +72,13 @@ class ActorCritic(nn.Module):
                          - torch.nn.functional.softplus(-2.0 * pre_tanh))
         return (dist.log_prob(pre_tanh) - log_det).sum(-1)
 
+    def value_of(self, obs: np.ndarray) -> float:
+        """Оценка V(s) для bootstrap на границе rollout."""
+        with torch.no_grad():
+            t = torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0)
+            _, value = self.forward(t)
+        return float(value[0])
+
     def act(self, obs: np.ndarray, deterministic: bool = False):
         """Один шаг: obs (OBS_DIM,) -> bounded action (65,), logprob, value."""
         with torch.no_grad():
@@ -83,58 +90,96 @@ class ActorCritic(nn.Module):
         return action[0].numpy(), float(lp[0]), float(val[0])
 
 
-def gae(rewards, values, dones, gamma, lam):
-    """values/rewards/dones: (T, B) float tensors; returns (T, B) adv."""
-    T = rewards.shape[0]
+def gae(rewards, values, dones, gamma, lam, last_values=None):
+    """GAE для независимых сред: входы (T, B), bootstrap (B,).
+
+    last_values — V(s_T) каждой среды на границе rollout. Терминальные
+    переходы маскируют bootstrap через dones; временная ось никогда не
+    соединяет разные среды.
+    """
+    if rewards.ndim != 2 or values.shape != rewards.shape or dones.shape != rewards.shape:
+        raise ValueError("rewards, values и dones должны иметь одинаковую форму (T, B)")
+    T, B = rewards.shape
+    if last_values is None:
+        last_values = torch.zeros(B, dtype=values.dtype, device=values.device)
+    else:
+        last_values = torch.as_tensor(last_values, dtype=values.dtype,
+                                      device=values.device)
+        if last_values.shape != (B,):
+            raise ValueError(f"last_values должны иметь форму ({B},)")
     adv = torch.zeros_like(rewards)
-    last = 0.0
+    last = torch.zeros(B, dtype=rewards.dtype, device=rewards.device)
     for t in reversed(range(T)):
         next_nonterminal = 1.0 - dones[t]
-        next_value = values[t + 1] if t + 1 < T else 0.0
+        next_value = values[t + 1] if t + 1 < T else last_values
         delta = rewards[t] + gamma * next_value * next_nonterminal - values[t]
         last = delta + gamma * lam * next_nonterminal * last
         adv[t] = last
     return adv
 
 
-def gae_targets(rewards, values, dones, gamma, lam):
-    """Вернуть нормализованные преимущества Actor и исходные returns Critic.
+def gae_targets(rewards, values, dones, gamma, lam, last_values=None):
+    """Преимущества Actor и исходные returns Critic для (T, B).
 
-    Returns вычисляются ДО нормализации advantages: Value Head должен
-    обучаться на реальной шкале discounted returns, а не на z-score.
+    Returns вычисляются до нормализации advantages. Bootstrap последнего
+    состояния передаётся отдельно для каждой независимой среды.
     """
-    raw_adv = gae(rewards, values, dones, gamma, lam)
+    raw_adv = gae(rewards, values, dones, gamma, lam, last_values)
     returns = raw_adv + values
-    advantages = (raw_adv - raw_adv.mean()) / (raw_adv.std() + 1e-8)
+    advantages = (raw_adv - raw_adv.mean()) / (raw_adv.std(unbiased=False) + 1e-8)
     return advantages, returns
 
 
 def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
                cfg: PPOCfg = PPOCfg()):
-    """Один PPO-апдейт по буферу; возвращает статистику лоссов."""
+    """Один PPO-апдейт; ожидает time-major буфер (T, B, ...)."""
     obs = buf["obs"]
     acts = buf["acts"]
     old_lp = buf["logp"]
     old_val = buf["value"]
     adv, ret = gae_targets(buf["rew"], old_val, buf["done"],
-                           cfg.gamma, cfg.lam)
+                           cfg.gamma, cfg.lam, buf.get("last_value"))
+    # Для PPO-суррогата порядок (T, B) не важен после GAE; GAE уже
+    # посчитан отдельно по каждой среде.
+    obs = obs.reshape(-1, obs.shape[-1])
+    acts = acts.reshape(-1, acts.shape[-1])
+    old_lp = old_lp.reshape(-1)
+    adv = adv.reshape(-1)
+    ret = ret.reshape(-1)
     stats = {}
     for _ in range(cfg.epochs):
         d, val = policy.dist(obs)
         lp = policy.squashed_log_prob(d, acts)
-        ratio = (lp - old_lp).exp()
+        logratio = lp - old_lp
+        ratio = logratio.exp()
         surr1 = ratio * adv
         surr2 = ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv
         l_clip = -torch.min(surr1, surr2).mean()
         l_vf = ((val - ret) ** 2).mean()
+        # Энтропия Normal до tanh — известное приближение, сохраняем
+        # его как regularizer, но отдельно диагностируем KL и clipping.
         l_ent = -d.entropy().sum(-1).mean()
         loss = l_clip + cfg.vf_coef * l_vf + cfg.ent_coef * l_ent
-        opt.zero_grad()
+        opt.zero_grad(set_to_none=True)
         loss.backward()
-        nn.utils.clip_grad_norm_(policy.parameters(), cfg.clip_grad)
+        grad_norm = nn.utils.clip_grad_norm_(policy.parameters(), cfg.clip_grad)
         opt.step()
-        stats = {"clip": float(l_clip.detach()), "vf": float(l_vf.detach()),
-                 "ent": float(l_ent.detach())}
+        with torch.no_grad():
+            approx_kl = ((ratio - 1.0) - logratio).mean()
+            clip_fraction = ((ratio - 1.0).abs() > cfg.clip).float().mean()
+            stats = {
+                "clip": float(l_clip),
+                "vf": float(l_vf),
+                "ent": float(l_ent),
+                "approx_kl": float(approx_kl),
+                "clip_fraction": float(clip_fraction),
+                "policy_std": float(d.scale.mean()),
+                "mu_abs": float(d.mean.abs().mean()),
+                "action_saturation": float((acts.abs() >= 0.99).float().mean()),
+                "grad_norm": float(grad_norm),
+                "return_mean": float(ret.mean()),
+                "return_std": float(ret.std(unbiased=False)),
+            }
     return stats
 
 
