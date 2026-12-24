@@ -389,11 +389,14 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                        "length": round(t, 3),
                        "balance_s": round(
                            stable_best_s[j] if policy_mode == "ppo"
-                           else eps[j].best_upright_time, 3),\n                       "balance_best_s": round(
+                           else eps[j].best_upright_time, 3),
+                       "balance_best_s": round(
                            stable_best_s[j] if policy_mode == "ppo"
-                           else eps[j].best_upright_time, 3),\n                       "balance_total_s": round(
+                           else eps[j].best_upright_time, 3),
+                       "balance_total_s": round(
                            stable_total_s[j] if policy_mode == "ppo"
-                           else eps[j].total_upright_time, 3),\n                       "balance_fraction": round(
+                           else eps[j].total_upright_time, 3),
+                       "balance_fraction": round(
                            stable_steps[j] / max(1, pose_samples[j]), 4)
                            if policy_mode == "ppo" else None,
                        "upright_total_s": (None if policy_mode == "ppo"
@@ -414,7 +417,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         "root_height_error_mean": round(root_height_err_sum[j] / max(1, pose_samples[j]), 4),
                         "pose_samples": pose_samples[j],
                         "goal_hold_s": round(float(goal_eps[j].best_hold_s), 3),
-                        "goal_current_hold_s": round(float(goal_eps[j].hold_s), 3),\n                        "balance_current_s": round(stable_current_s[j], 3),\n                        "balance_best_s": round(stable_best_s[j], 3),\n                        "balance_total_s": round(stable_total_s[j], 3),\n                        "balance_fraction": round(stable_steps[j] / max(1, pose_samples[j]), 4),\n                        "stability_score_mean": round(stability_score_sum[j] / max(1, pose_samples[j]), 4),
+                        "goal_current_hold_s": round(float(goal_eps[j].hold_s), 3),
+                        "balance_current_s": round(stable_current_s[j], 3),
+                        "balance_best_s": round(stable_best_s[j], 3),
+                        "balance_total_s": round(stable_total_s[j], 3),
+                        "balance_fraction": round(stable_steps[j] / max(1, pose_samples[j]), 4),
+                        "stability_score_mean": round(stability_score_sum[j] / max(1, pose_samples[j]), 4),
                     })
                 if disturbers is not None and disturbers[j].n_pushes:
                     d = disturbers[j]
@@ -423,7 +431,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     rec["recovery_s"] = (
                         round(float(np.mean(d.recovery_times)), 3)
                         if d.recovery_times else None)
-                ep_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                ep_f.write(json.dumps(rec, ensure_ascii=False) + "
+")
                 ep_f.flush()
                 if disturbers is not None:
                     disturbers[j].reset(env.data.time)
@@ -530,7 +539,8 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     fm = open(os.path.join(run_dir, "metrics.jsonl"), "a", encoding="utf-8")
 
     def log_rec(rec):
-        fm.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        fm.write(json.dumps(rec, ensure_ascii=False) + "
+")
         fm.flush()
 
     log_rec({"type": "run_start", "ts": time.time(), "run_dir": run_dir,
@@ -704,7 +714,8 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     line = f.readline()
                     if not line:
                         break
-                    if not line.endswith("\n"):
+                    if not line.endswith("
+"):
                         f.seek(pos)   # недоросшая строка: подождём
                         break
                     try:
