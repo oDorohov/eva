@@ -82,7 +82,7 @@ PAGE = """<!doctype html>
 <main>
   <div class="card"><h3>Reward эпизодов (rolling 20)</h3><canvas id="c1"></canvas></div>
   <div class="card"><h3>Success rate (rolling 20)</h3><canvas id="c2"></canvas></div>
-  <div class="card"><h3>Время в равновесии, сек</h3><canvas id="c3"></canvas></div>
+  <div class="card"><h3>Удержание целевой позы, сек</h3><canvas id="c3"></canvas></div>
   <div class="card"><h3>Падения за update</h3><canvas id="c4"></canvas></div>
   <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
