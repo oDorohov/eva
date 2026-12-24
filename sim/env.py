@@ -374,6 +374,45 @@ class EvaBodyEnv:
         max_tilt = max(self.pelvis_tilt_deg(), self.trunk_tilt_deg())
         return self.pelvis_height() < height_thresh or max_tilt > tilt_thresh
 
+    def is_fallen_for_goal(self, root_quat, root_height: float) -> bool:
+        """Classify terminal failure using the requested root configuration.
+
+        Upright standing goals retain the legacy height/tilt thresholds.
+        For intentionally non-upright or low-root goals, verticality and
+        pelvis height are not failure criteria: those configurations may be
+        valid tasks. In that mode only invalid physics state or the pelvis
+        crossing the hard floor safety bound is terminal. Goal mismatch and
+        support quality are evaluated separately by the task reward.
+        """
+        target_q = np.asarray(root_quat, dtype=float)
+        if (target_q.shape != (4,) or not np.isfinite(target_q).all()
+                or not np.isfinite(root_height)):
+            return True
+        q_norm = float(np.linalg.norm(target_q))
+        if q_norm < 1e-8:
+            return True
+        qw, qx, qy, qz = target_q / q_norm
+        target_z_axis = np.array([
+            2 * (qx * qz + qw * qy),
+            2 * (qy * qz - qw * qx),
+            1 - 2 * (qx * qx + qy * qy),
+        ])
+        target_tilt = self._z_axis_tilt_deg(target_z_axis)
+
+        # Preserve the standing classifier exactly for the current
+        # upright curriculum. Sitting/lying targets opt into task-relative
+        # classification instead of being rejected for their orientation.
+        if float(root_height) >= 0.45 and target_tilt <= 60.0:
+            return self.is_fallen()
+
+        # Non-upright tasks must not be judged against a permanent standing
+        # posture. Keep only hard numerical/floor safety failures here;
+        # pose error and support are independent task signals.
+        if (not np.isfinite(self.data.qpos).all()
+                or not np.isfinite(self.data.qvel).all()):
+            return True
+        return self.pelvis_height() < 0.02
+
     def com_height(self) -> float:
         return float(self.data.subtree_com[0][2]) if hasattr(self.data, "subtree_com") \
             else float(self.data.qpos[2])
