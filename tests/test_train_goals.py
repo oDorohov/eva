@@ -30,15 +30,43 @@ def test_sampled_goal_contract_and_does_not_mutate_physics():
     assert np.array_equal(env.data.qpos, before)
 
 
-def test_goal_curriculum_introduces_combined_body_regions():
+def test_goal_curriculum_starts_with_one_region_and_expands_gradually():
     env = EvaBodyEnv()
     env.reset(stand=True)
     rng = np.random.default_rng(2026)
-    families = {
-        sample_pose_goal(env, rng, 1500)[1]
-        for _ in range(100)
-    }
-    assert any("+" in family for family in families)
+
+    early = {sample_pose_goal(env, rng, 9_999)[1] for _ in range(20)}
+    middle = {sample_pose_goal(env, rng, 10_000)[1] for _ in range(100)}
+    late = {sample_pose_goal(env, rng, 30_000)[1] for _ in range(100)}
+    whole_body = {sample_pose_goal(env, rng, 60_000)[1] for _ in range(100)}
+
+    assert all("+" not in family for family in early)
+    assert all(len(family.split("+")) == 2 for family in middle)
+    assert all(len(family.split("+")) == 3 for family in late)
+    assert all(len(family.split("+")) == 4 for family in whole_body)
+
+
+def test_sampled_joint_targets_are_reachable_for_one_sided_joints():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    rng = np.random.default_rng(20261224)
+
+    for episode_index in (0, 10_000, 30_000, 60_000):
+        for _ in range(50):
+            goal, _ = sample_pose_goal(env, rng, episode_index)
+            mask = goal[JOINT_MASK] > 0
+            legal_lo = _angles_to_normalized(
+                env.joint_lo, env.joint_lo, env.joint_hi)
+            legal_hi = _angles_to_normalized(
+                env.joint_hi, env.joint_lo, env.joint_hi)
+            assert np.all(goal[JOINT_TARGET][mask] >= legal_lo[mask] - 1e-6)
+            assert np.all(goal[JOINT_TARGET][mask] <= legal_hi[mask] + 1e-6)
+
+    one_sided = np.isclose(env.joint_lo, 0.0)
+    assert np.any(one_sided)
+    goal, _ = sample_pose_goal(env, rng, 0)
+    selected_one_sided = one_sided & (goal[JOINT_MASK] > 0)
+    assert np.all(goal[JOINT_TARGET][selected_one_sided] >= 0.0)
 
 
 def test_goal_success_requires_holding_pose_and_contacts():
