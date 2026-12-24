@@ -558,7 +558,6 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                 raise StopIteration
 
     def drain_episodes():
-        nonlocal pending_stages
         """Съесть эпизоды из ep_q в каноническом порядке и записать.
 
         Порядок потребления канонический (round-robin по (worker, env)),
@@ -568,6 +567,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
         цикла, и внутри ожидания rollouts, чтобы метрики не
         запаздывали за PPO-апдейтом.
         """
+        nonlocal pending_stages
         got = 0
         new_recs = []
         for i, path in enumerate(ep_paths):
