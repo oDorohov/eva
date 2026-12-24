@@ -221,7 +221,11 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         reward += 0.05 * dt  # small alive term; not a substitute for skill
         # A deliberately small, task-relative stability signal. It rewards
         # controlled support without imposing a permanently upright posture.
-        reward += 0.10 * stability_score * dt
+        # Make balance a learnable dense signal rather than a nearly
+        # invisible bonus next to the terminal fall penalty. This term is
+        # independent of joint-goal completion: staying upright and supported
+        # is useful even while the requested limb pose is still inaccurate.
+        reward += 1.0 * stability_score * dt
         if reached:
             # Damping is useful while holding a completed pose, but must
             # not punish the movement required to reach or transition
