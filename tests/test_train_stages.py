@@ -86,22 +86,28 @@ def test_height_band():
     """Присед/сидение (таз вне диапазона) — базового бонуса нет."""
     env = FakeEnv(height=0.50)
     r = step_reward(0, env, EpisodeState())
-    check("standing: присед — нет базового бонуса, стопы платятся",
-          abs(r - 2 * FOOT_UNDER_BONUS) < 1e-9, f"r={r}")
-    env2 = FakeEnv(height=0.77)   # чуть ниже нижней границы
+    expect = 0.5 * (1.0 - 5.0 / 45.0)  # tilt bonus + partial quality; height quality is zero
+    check("standing: низкий таз — высотная часть плавно обнуляется, стопы остаются",
+          abs(r - (expect + 2 * FOOT_UNDER_BONUS)) < 1e-9, f"r={r}")
+    env2 = FakeEnv(height=0.77)   # частичное качество высоты
     r2 = step_reward(0, env2, EpisodeState())
-    check("standing: таз 0.77 — вне диапазона", abs(r2 - 0.5) < 1e-9, f"r={r2}")
+    expected2 = (1.5 * (1.0 - 5.0 / 45.0) * (1.0 - 0.06 / 0.20)
+                 + 2 * FOOT_UNDER_BONUS)
+    check("standing: таз 0.77 — частичная высотная награда",
+          abs(r2 - expected2) < 1e-9, f"r={r2} expect={expected2}")
 
 
 def test_feet_required():
     """Одна стопа не на полу — базового бонуса нет («на коленях» не succeeds)."""
     env = FakeEnv(feet=(True, False))
     r = step_reward(0, env, EpisodeState())
-    check("standing: одна стопа — платится только её бонус",
-          abs(r - FOOT_UNDER_BONUS) < 1e-9, f"r={r}")
+    graded = 1.5 * (1.0 - 5.0 / 45.0)
+    check("standing: одна стопа — сохраняется градуированный сигнал позы",
+          abs(r - (graded + FOOT_UNDER_BONUS)) < 1e-9, f"r={r}")
     env2 = FakeEnv(feet=(False, False))
     r2 = step_reward(0, env2, EpisodeState())
-    check("standing: ни одной стопы — бонусов нет", abs(r2) < 1e-9, f"r={r2}")
+    check("standing: без контакта — остаётся частичная оценка корпуса/высоты",
+          abs(r2 - graded) < 1e-9, f"r={r2}")
 
 
 def test_foot_under_body():
@@ -160,6 +166,34 @@ def test_upright_time():
           abs(ep.total_upright_time - 1.25) < 1e-9)
     check("standing: успех 10 с не засчитывается по сумме отрезков",
           not episode_success(0, ep, 2.0))
+
+
+def test_recovery_shaping():
+    """Улучшение потенциала вознаграждается, ухудшение — симметрично штрафуется."""
+    from train.stages import RECOVERY_POTENTIAL_SCALE
+
+    recovering = FakeEnv(tilt=30.0)
+    ep = EpisodeState()
+    step_reward(0, recovering, ep)  # baseline potential at 30°
+    recovering._tilt = 20.0
+    r_recover = step_reward(0, recovering, ep)
+    static_recover = step_reward(0, FakeEnv(tilt=20.0), EpisodeState())
+
+    worsening = FakeEnv(tilt=30.0)
+    ep_w = EpisodeState()
+    step_reward(0, worsening, ep_w)
+    worsening._tilt = 40.0
+    r_worsen = step_reward(0, worsening, ep_w)
+    static_worsen = step_reward(0, FakeEnv(tilt=40.0), EpisodeState())
+
+    gain = r_recover - static_recover
+    loss = r_worsen - static_worsen
+    check("recovery: уменьшение наклона даёт положительный shaping",
+          gain > 0.0, f"gain={gain:.4f}")
+    check("recovery: увеличение наклона даёт отрицательный shaping",
+          loss < 0.0, f"loss={loss:.4f}")
+    check("recovery: shaping равен разности потенциалов с заданным масштабом",
+          abs(gain - RECOVERY_POTENTIAL_SCALE * (10.0 / 45.0) * 0.40) < 1e-8)
 
 
 def test_success():
@@ -292,6 +326,7 @@ def main():
     test_ankle_penalty()
     test_fall_penalty()
     test_upright_time()
+    test_recovery_shaping()
     test_trunk_tilt()
     test_pelvis_tilt_required()
     print("3. Критерии успеха")
