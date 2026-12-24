@@ -44,6 +44,11 @@ def test_goal_curriculum_introduces_combined_body_regions():
 def test_goal_success_requires_holding_pose_and_contacts():
     env = EvaBodyEnv()
     env.reset(stand=True)
+    env.set_targets(np.zeros(len(JOINT_NAMES)))
+    # Settle the initial 5 mm foot-floor gap before defining an exact hold goal.
+    env.step(60)
+    env.set_targets(env.joint_angles())
+
     goal = np.zeros(GOAL_DIM, dtype=np.float32)
     goal[JOINT_TARGET] = _angles_to_normalized(
         env.joint_angles(), env.joint_lo, env.joint_hi)
@@ -54,10 +59,10 @@ def test_goal_success_requires_holding_pose_and_contacts():
     goal[ROOT_QUAT] = env.data.qpos[qadr + 3:qadr + 7]
     goal[ROOT_HEIGHT] = env.pelvis_height()
     goal[ROOT_WEIGHT] = 0.75
-    # The reset pose starts 5 mm above the floor; allow physics to settle
-    # onto both feet before evaluating the held standing goal.
-    goal[CONTACT_TARGET] = (1, 1, 0, 0, 0, 0)
-    env.set_targets(np.zeros(len(JOINT_NAMES)))
+    goal[CONTACT_TARGET] = (
+        *env.feet_on_floor(), *env.hand_on_floor(),
+        *env.leg_support_on_floor())
+    assert goal[CONTACT_TARGET][0] and goal[CONTACT_TARGET][1]
     episode = start_pose_episode(env, goal, "all")
     total_reward = 0.0
     for _ in range(60):
