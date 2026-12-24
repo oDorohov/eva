@@ -210,7 +210,8 @@ def test_explicit_transition_mode_prevents_false_fall_during_stand_up():
     assert env.is_fallen_for_goal(upright, 0.83)
     assert not env.is_fallen_for_goal(
         upright, 0.83, allow_transition=True)
-\n
+
+
 
 def test_pose_episode_carries_transition_intent_without_changing_goal_tensor():
     env = EvaBodyEnv()
@@ -226,4 +227,4 @@ def test_pose_episode_carries_transition_intent_without_changing_goal_tensor():
         env, goal, "stand-up-transition", transition_allowed=True)
     assert episode.transition_allowed
     assert episode.goal.shape == (GOAL_DIM,)
-\n
+
