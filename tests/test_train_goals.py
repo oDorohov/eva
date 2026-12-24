@@ -69,6 +69,8 @@ def test_goal_success_requires_holding_pose_and_contacts():
     assert info["root_angle_error"] < 1e-6
     assert info["root_height_error"] < 1e-6
     assert info["contact_error"] < 1e-6
+    assert info["stable"]
+    assert info["stability_score"] > 0.99
 
 
 def test_fall_is_a_terminal_negative_reward():
@@ -85,5 +87,6 @@ def test_fall_is_a_terminal_negative_reward():
     mujoco.mj_forward(env.model, env.data)
     reward, info = pose_step_reward(env, episode)
     assert info["fallen"]
+    assert not info["stable"]
     assert reward == -8.0
     assert info["hold_s"] == 0.0
