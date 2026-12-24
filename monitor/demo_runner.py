@@ -1,18 +1,4 @@
-"""EVA — monitoring, demo runner (этапы 3.0.5 / 3.3).
-
-Процесс демонстрации checkpoint'а без exploration-шума, 1 среда,
-снимки в отдельный demo-bus (30 Гц). Обучение при этом не прерывается.
-
-Checkpoint может содержать:
-- "policy" (веса ActorCritic) — демо прогоняет обученную политику
-  детерминированно (mean без шума);
-- только "seed" — детерминированная стабовая политика (демо-режим
-  скелета мониторинга).
-Стадия эпизода берётся из ck["stage"] (таймауты и начальная поза).
-
-Запуск:  python monitor/demo_runner.py --ckpt PATH --bus NAME
-Трассировка для теста детерминизма:  --trace N  (печать хешей qpos).
-"""
+"""Deterministic demo runner for goal-conditioned whole-body checkpoints."""
 from __future__ import annotations
 
 import argparse
@@ -24,22 +10,19 @@ sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 
 import numpy as np  # noqa: E402
 
-from monitor.trainer import (EPISODE_MAX_S, FPS, PUBLISH_HZ,  # noqa: E402
+from monitor.trainer import (EPISODE_MAX_S, FPS, PUBLISH_HZ,
                              StubPolicy)
 from sim.env import EvaBodyEnv  # noqa: E402
-from train.stages import (STAGE_NAMES, EpisodeState, initial_pose,  # noqa: E402
-                          step_reward)
+from train.stages import STAGE_NAMES, initial_pose, step_reward  # noqa: E402
+from train.goals import sample_pose_goal, start_pose_episode, pose_step_reward  # noqa: E402
+from train.ppo import (ARCHITECTURE_VERSION, HISTORY_LEN, HISTORY_FRAME_DIM,
+                       ActorCritic, action_to_targets, push_history)  # noqa: E402
 
 
 def run_demo(ckpt_path: str, bus_name: str | None = None,
              trace_steps: int | None = None, realtime: bool = False):
-    """Прогнать детерминированное демо; вернуть trace (список хешей qpos).
-
-    realtime=True: шаг с темпом реального времени (120 Гц wall-clock),
-    чтобы демо можно было рассматривать в вьюере, а не мельком.
-    """
+    """Run a checkpoint deterministically; return qpos hashes for tests."""
     import torch
-    from train.ppo import ActorCritic, action_to_targets
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     seed = int(ck.get("seed", 0))
     stage = int(ck.get("stage", 0))
@@ -50,39 +33,53 @@ def run_demo(ckpt_path: str, bus_name: str | None = None,
     steps = 0
     ep = 0
     reward = 0.0
-    if ck.get("policy") is not None:
+    rng = np.random.default_rng(seed + 9109)
+    is_learned = ck.get("policy") is not None
+    if is_learned:
+        if ck.get("architecture") != ARCHITECTURE_VERSION:
+            raise ValueError(
+                f"checkpoint architecture must be {ARCHITECTURE_VERSION}; "
+                f"got {ck.get('architecture')!r}")
         net = ActorCritic()
         net.load_state_dict({k: torch.as_tensor(v)
                              for k, v in ck["policy"].items()})
         net.eval()
-        ep_state = initial_pose(stage, env)
-        t0 = env.data.time
-
-        def policy_action():
-            o = env.observation()
-            with torch.no_grad():
-                a, _, _ = net.act(o, deterministic=True)
-            return action_to_targets(a, env.joint_lo, env.joint_hi)
+        initial_pose(stage, env)
+        goal, family = sample_pose_goal(env, rng, ep)
+        goal_ep = start_pose_episode(env, goal, family)
+        history = np.zeros((HISTORY_LEN, HISTORY_FRAME_DIM), dtype=np.float32)
     else:
         policy = StubPolicy(seed)
         env.reset(stand=True)
         goal = policy.new_episode_goal(env)
         env.set_targets(goal)
-        t0 = env.data.time
-
-        def policy_action():
-            return goal
 
     wall0 = time.perf_counter()
     while trace_steps is None or steps < trace_steps:
-        env.set_targets(policy_action())
+        if is_learned:
+            obs = env.observation()
+            action, _, _ = net.act(obs, goal, history, deterministic=True)
+            targets = action_to_targets(action, env.joint_lo, env.joint_hi)
+        else:
+            obs = None
+            action = None
+            targets = goal
+        env.set_targets(targets)
         env.step(1)
         steps += 1
-        if ck.get("policy") is not None:
-            reward += step_reward(stage, env, ep_state)
+        if is_learned:
+            history = push_history(history, obs, action)
+            reward, info = pose_step_reward(env, goal_ep)
+            fallen = info["fallen"]
+            episode_done = fallen or env.data.time - ep_t0 >= 10.0
+        else:
+            reward += step_reward(stage, env, None) if False else 0.0
+            fallen = env.is_fallen()
+            episode_done = fallen or env.data.time - ep_t0 >= EPISODE_MAX_S[
+                STAGE_NAMES[stage]]
         if realtime:
-            target = wall0 + steps / FPS
-            lag = target - time.perf_counter()
+            target_time = wall0 + steps / FPS
+            lag = target_time - time.perf_counter()
             if lag > 0:
                 time.sleep(lag)
         if trace_steps is not None:
@@ -90,18 +87,19 @@ def run_demo(ckpt_path: str, bus_name: str | None = None,
         if bus is not None and steps % (FPS // PUBLISH_HZ) == 0:
             bus.publish(env.data.qpos.copy(), env.data.qvel.copy(),
                         time.monotonic(), reward, stage, SRC_DEMO, ep)
-        t = env.data.time - t0
-        if env.is_fallen() or t >= EPISODE_MAX_S[STAGE_NAMES[stage]]:
+        if episode_done:
             ep += 1
-            if ck.get("policy") is not None:
-                ep_state = initial_pose(stage, env)
+            if is_learned:
+                initial_pose(stage, env)
+                goal, family = sample_pose_goal(env, rng, ep)
+                goal_ep = start_pose_episode(env, goal, family)
+                history.fill(0.0)
             else:
                 env.reset(stand=True)
-                goal = policy.demo_goal if policy.demo_goal is not None \
-                    else goal
+                goal = policy.demo_goal if policy.demo_goal is not None else goal
                 env.set_targets(goal)
             reward = 0.0
-            t0 = env.data.time
+            ep_t0 = env.data.time
     if bus is not None:
         bus.close()
     return trace
