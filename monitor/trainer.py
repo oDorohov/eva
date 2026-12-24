@@ -439,6 +439,10 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     # Trainer'ный policy должен быть одинаков между прогонами:
     # глобальный torch RNG нового процесса не сеялся, и инициализация
     # trunk'а differed'ась между процессами (инвариант T1 ломался на v1).
+    # CUDA learner сохраняет воспроизводимость T1: CUBLAS workspace
+    # задаётся до первого CUDA-контекста, а nondeterministic kernels запрещены.
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.use_deterministic_algorithms(True)
     torch.manual_seed(seed0 * 7919 + 17)
     ppo_cfg = PPOCfg()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
