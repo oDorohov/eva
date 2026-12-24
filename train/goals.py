@@ -53,6 +53,20 @@ NEAR_FALL_RATE = 0.3          # m/s margin speed for full worse/better
 # physically invalid states (pelvis through the floor) stay immediate.
 GRACE_PERIOD_S = 0.4          # recovery window after the first fall crossing
 FALL_PENALTY = -8.0           # terminal cost, applied once on an unrecovered fall
+# --- stand-up reward --------------------------------------------------------
+# One-time bonus for *completing* a recovery: the body was fallen (pelvis
+# below the fall threshold or strongly tilted) and is now fully upright at
+# standing height with confirmed support. The balance-margin reward alone
+# does not capture this: the policy can re-enter the capture region while
+# still crouched or tilted and fall straight back over. The stand-up bonus
+# pays for the transition itself, so getting back to a real standing pose is
+# worth more than merely re-centring the capture point. It stays modest
+# relative to FALL_PENALTY, so standing up is a recovery, not a loophole
+# around the fall cost.
+STAND_UP_BONUS = 1.5
+STAND_UP_HEIGHT_ERROR = 0.15  # pelvis within ~6 cm of the goal height
+STAND_UP_ROOT_ANGLE = 0.15    # trunk essentially vertical
+STAND_UP_COOLDOWN_S = 0.3     # prevents farming by bouncing at the threshold
 
 _GROUPS = {
     "torso": tuple(n for n in JOINT_NAMES if n.startswith(
@@ -201,6 +215,13 @@ class PoseEpisode:
     # but the episode has not been terminated yet. Reset to 0 on recovery.
     grace_s: float = 0.0
     in_grace: bool = False
+    # Stand-up reward state: the body has been fallen at some point and has
+    # not yet completed a recovery to full upright standing. The flag
+    # persists through intermediate crouched states (not fallen but not yet
+    # standing) so the bonus still fires exactly once when the recovery is
+    # truly complete. stand_up_cooldown_s rate-limits re-awards.
+    was_fallen: bool = False
+    stand_up_cooldown_s: float = 0.0
 
 
 def start_pose_episode(env, goal: np.ndarray, family: str,
@@ -277,6 +298,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     # trainer can aggregate them per episode and per update window.
     components = {"progress": 0.0, "alive": 0.0, "stability": 0.0,
                   "balance": 0.0, "inside_bonus": 0.0, "near_fall": 0.0,
+                  "stand_up": 0.0,
                   "hold": 0.0, "damping": 0.0, "success": 0.0, "fall": 0.0}
     # The margin used by the balance terms is always finite: support_state()
     # falls back to a kinematic foot estimate when there is no contact.
@@ -301,6 +323,25 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         episode.grace_s = 0.0
     grace_expired = episode.grace_s >= GRACE_PERIOD_S
     fallen_terminal = physics_invalid or (fallen and grace_expired)
+
+    # Stand-up detection: track the fallen -> upright-standing transition.
+    # `was_fallen` is only cleared once the body is genuinely standing (near
+    # goal height, vertical, supported); an intermediate crouched state keeps
+    # the flag set so a delayed recovery still earns the bonus. The bonus
+    # itself is paid in the non-terminal branch below.
+    standing_upright = (not fallen
+                        and height_error < STAND_UP_HEIGHT_ERROR
+                        and root_angle < STAND_UP_ROOT_ANGLE
+                        and support["support_confirmed"])
+    stand_up = False
+    if standing_upright:
+        if episode.was_fallen and episode.stand_up_cooldown_s <= 0.0:
+            stand_up = True
+        episode.was_fallen = False
+    elif fallen and not physics_invalid:
+        episode.was_fallen = True
+    episode.stand_up_cooldown_s = max(
+        0.0, episode.stand_up_cooldown_s - dt)
 
     if fallen_terminal:
         episode.hold_s = 0.0
@@ -368,6 +409,12 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         if near_fall_active:
             episode.near_fall_seen = True
             episode.near_fall_steps += 1
+        # Stand-up reward: pay the one-time bonus for completing a recovery
+        # to full upright standing. See STAND_UP_BONUS above.
+        if stand_up:
+            components["stand_up"] = STAND_UP_BONUS
+            reward += STAND_UP_BONUS
+            episode.stand_up_cooldown_s = STAND_UP_COOLDOWN_S
         if reached:
             # Damping is useful while holding a completed pose, but must
             # not punish the movement required to reach or transition

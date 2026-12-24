@@ -212,6 +212,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     stability_rew_sum = [0.0] * n_envs
     balance_rew_sum = [0.0] * n_envs
     near_fall_rew_sum = [0.0] * n_envs
+    stand_up_sum = [0.0] * n_envs
     cp_error_sum = [0.0] * n_envs
     no_support_steps = [0] * n_envs
     near_fall_steps = [0] * n_envs
@@ -383,6 +384,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 balance_rew_sum[j] += float(comps.get("balance", 0.0)
                                             + comps.get("inside_bonus", 0.0))
                 near_fall_rew_sum[j] += float(comps.get("near_fall", 0.0))
+                stand_up_sum[j] += float(comps.get("stand_up", 0.0))
                 cp_error_sum[j] += float(
                     pose_info.get("capture_point_error", 0.0))
                 if not pose_info.get("support_observable", False):
@@ -473,6 +475,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         "stability_reward_mean": round(stability_rew_sum[j] / max(1, pose_samples[j]), 4),
                         "balance_reward_mean": round(balance_rew_sum[j] / max(1, pose_samples[j]), 4),
                         "near_fall_reward_mean": round(near_fall_rew_sum[j] / max(1, pose_samples[j]), 4),
+                        "stand_up_reward_mean": round(stand_up_sum[j] / max(1, pose_samples[j]), 4),
+                        "stood_up": bool(stand_up_sum[j] > 0.0),
                         "capture_point_error_mean": round(cp_error_sum[j] / max(1, pose_samples[j]), 4),
                         "no_support_fraction": round(no_support_steps[j] / max(1, pose_samples[j]), 4),
                         "near_fall_steps": near_fall_steps[j],
@@ -520,6 +524,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 stability_rew_sum[j] = 0.0
                 balance_rew_sum[j] = 0.0
                 near_fall_rew_sum[j] = 0.0
+                stand_up_sum[j] = 0.0
                 cp_error_sum[j] = 0.0
                 no_support_steps[j] = 0
                 near_fall_steps[j] = 0
@@ -980,6 +985,9 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                               for r in recent])) if recent else 0.0, 4),
                          "near_fall_reward_mean20": round(float(np.mean(
                              [r.get("near_fall_reward_mean", 0.0)
+                              for r in recent])) if recent else 0.0, 4),
+                         "stood_up_fraction20": round(float(np.mean(
+                             [1.0 if r.get("stood_up", False) else 0.0
                               for r in recent])) if recent else 0.0, 4),
                          "no_support_fraction_mean20": round(float(np.mean(
                              [r.get("no_support_fraction", 0.0)

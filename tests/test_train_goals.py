@@ -10,7 +10,8 @@ from sim.env import EvaBodyEnv, JOINT_NAMES
 from train.ppo import GOAL_DIM, action_to_targets
 from train.goals import (
     CONTACT_TARGET, FALL_PENALTY, GRACE_PERIOD_S, JOINT_MASK, JOINT_TARGET,
-    ROOT_HEIGHT, ROOT_QUAT, ROOT_WEIGHT, _angles_to_normalized, _goal_errors,
+    ROOT_HEIGHT, ROOT_QUAT, ROOT_WEIGHT, STAND_UP_BONUS,
+    _angles_to_normalized, _goal_errors,
     pose_step_reward, sample_pose_goal, start_pose_episode,
 )
 
@@ -174,6 +175,53 @@ def test_grace_recovery_cancels_terminal_fall():
     assert not info["fallen_terminal"]
     assert not info["in_grace"]
     assert episode.grace_s == 0.0
+
+
+def test_stand_up_bonus_on_recovery_to_upright_standing():
+    # The stand-up reward pays a one-time bonus when the body recovers from a
+    # fallen state to full upright standing with confirmed support. It must
+    # not fire while the body is still fallen, and the flag must clear so the
+    # bonus is not re-awarded on the same recovery.
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    env.set_targets(np.zeros(len(JOINT_NAMES)))
+    env.step(60)  # settle the foot-floor gap so real contacts form
+    env.set_targets(env.joint_angles())
+    # Anchor the goal to the actual settled standing pose so height/angle
+    # errors are ~0 once the body is back on its feet.
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_TARGET] = _angles_to_normalized(
+        env.joint_angles(), env.joint_lo, env.joint_hi)
+    goal[JOINT_MASK] = 1.0
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    goal[ROOT_QUAT] = env.data.qpos[qadr + 3:qadr + 7]
+    goal[ROOT_HEIGHT] = env.pelvis_height()
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (
+        *env.feet_on_floor(), *env.hand_on_floor(),
+        *env.leg_support_on_floor())
+    episode = start_pose_episode(env, goal, "stand-up-test")
+
+    # Drop the pelvis below the fall threshold: fallen, flag set, no bonus yet.
+    env.data.qpos[2] = 0.10
+    mujoco.mj_forward(env.model, env.data)
+    _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert info["fallen"]
+    assert episode.was_fallen
+    assert info["reward_components"]["stand_up"] == 0.0
+
+    # Recover to the supported upright standing pose: the bonus fires once.
+    env.reset(stand=True)
+    env.set_targets(np.zeros(len(JOINT_NAMES)))
+    env.step(60)
+    env.set_targets(env.joint_angles())
+    mujoco.mj_forward(env.model, env.data)
+    _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert not info["fallen"]
+    assert info["reward_components"]["stand_up"] == STAND_UP_BONUS
+    assert not episode.was_fallen
 
 
 def test_physics_invalid_bypasses_grace():
