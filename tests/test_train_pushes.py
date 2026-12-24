@@ -45,9 +45,11 @@ class FakeEnv:
     pelvis_height/trunk_tilt_deg/is_fallen/joint_velocities/feet/data.*.
     Стопы по умолчанию на полу и под тазом (стоящее тело)."""
 
-    def __init__(self, height=0.83, tilt=5.0, fallen=False, time=0.0):
+    def __init__(self, height=0.83, tilt=5.0, fallen=False, time=0.0,
+                 pelvis_tilt=0.0):
         self._h = height
         self._tilt = tilt
+        self._pelvis_tilt = pelvis_tilt
         self._fallen = fallen
         self.model = _model()
         self.data = types.SimpleNamespace(
@@ -59,6 +61,9 @@ class FakeEnv:
 
     def trunk_tilt_deg(self):
         return self._tilt
+
+    def pelvis_tilt_deg(self):
+        return self._pelvis_tilt
 
     def is_fallen(self):
         return self._fallen
