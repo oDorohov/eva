@@ -67,6 +67,20 @@ STAND_UP_BONUS = 1.5
 STAND_UP_HEIGHT_ERROR = 0.15  # pelvis within ~6 cm of the goal height
 STAND_UP_ROOT_ANGLE = 0.15    # trunk essentially vertical
 STAND_UP_COOLDOWN_S = 0.3     # prevents farming by bouncing at the threshold
+# --- plain-hold reward -------------------------------------------------------
+# Pays for *holding a stable stance as such*, with no reference to any
+# prior fall or stand-up: every second of confirmed stability earns a rate,
+# and each additional STABLE_MILESTONE_S of continuous stability pays a
+# one-time milestone bonus that repeats as long as the streak grows. This
+# gives "stay upright" its own economic value against the stand-up -> fall
+# cycle without waiting for the full-pose `reached` bar. The bar is the
+# existing, deliberately looser `stable` predicate (confirmed support,
+# capture point inside the region, trunk vertical, supported height), so
+# the term is reachable before full-pose success and never rewards a
+# fallen or unsupported state.
+HOLD_STABLE_WEIGHT = 0.8        # reward per second while `stable`
+STABLE_MILESTONE_S = 2.0        # seconds of continuous stability per milestone
+STABLE_MILESTONE_BONUS = 1.0    # one-time bonus per milestone reached
 
 _GROUPS = {
     "torso": tuple(n for n in JOINT_NAMES if n.startswith(
@@ -222,6 +236,12 @@ class PoseEpisode:
     # truly complete. stand_up_cooldown_s rate-limits re-awards.
     was_fallen: bool = False
     stand_up_cooldown_s: float = 0.0
+    # Plain-hold reward state: seconds of continuous stability and the
+    # number of milestone bonuses already paid. The streak resets whenever
+    # the body stops being `stable`; milestones repeat every
+    # STABLE_MILESTONE_S of further continuous stability.
+    stable_streak_s: float = 0.0
+    stable_milestones: int = 0
 
 
 def start_pose_episode(env, goal: np.ndarray, family: str,
@@ -298,7 +318,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     # trainer can aggregate them per episode and per update window.
     components = {"progress": 0.0, "alive": 0.0, "stability": 0.0,
                   "balance": 0.0, "inside_bonus": 0.0, "near_fall": 0.0,
-                  "stand_up": 0.0,
+                  "stand_up": 0.0, "hold_stable": 0.0,
                   "hold": 0.0, "damping": 0.0, "success": 0.0, "fall": 0.0}
     # The margin used by the balance terms is always finite: support_state()
     # falls back to a kinematic foot estimate when there is no contact.
@@ -345,6 +365,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
 
     if fallen_terminal:
         episode.hold_s = 0.0
+        episode.stable_streak_s = 0.0
         components["fall"] = FALL_PENALTY
         reward = FALL_PENALTY
     else:
@@ -415,6 +436,23 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
             components["stand_up"] = STAND_UP_BONUS
             reward += STAND_UP_BONUS
             episode.stand_up_cooldown_s = STAND_UP_COOLDOWN_S
+        # Plain-hold reward: pay for confirmed stability *as such*, whether
+        # or not the body has fallen before. The rate accrues every step
+        # while `stable`; each additional STABLE_MILESTONE_S of continuous
+        # stability pays a one-time milestone bonus, so long holds keep
+        # out-earning the stand-up -> fall cycle. The streak resets the
+        # moment the body stops being `stable`, so oscillation cannot farm.
+        if stable:
+            episode.stable_streak_s += dt
+            hold_stable = HOLD_STABLE_WEIGHT * dt
+            if episode.stable_streak_s >= (
+                    episode.stable_milestones + 1) * STABLE_MILESTONE_S:
+                episode.stable_milestones += 1
+                hold_stable += STABLE_MILESTONE_BONUS
+            components["hold_stable"] = hold_stable
+            reward += hold_stable
+        else:
+            episode.stable_streak_s = 0.0
         if reached:
             # Damping is useful while holding a completed pose, but must
             # not punish the movement required to reach or transition
@@ -446,6 +484,8 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "pose_potential": potential,
         "hold_s": episode.hold_s,
         "best_hold_s": episode.best_hold_s,
+        "stable_streak_s": episode.stable_streak_s,
+        "stable_milestones": episode.stable_milestones,
         "stable": bool(stable),
         "support_observable": support_observable,
         "support_contact_count": int(support["contact_count"]),

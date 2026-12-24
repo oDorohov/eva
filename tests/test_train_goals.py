@@ -9,8 +9,10 @@ import numpy as np
 from sim.env import EvaBodyEnv, JOINT_NAMES
 from train.ppo import GOAL_DIM, action_to_targets
 from train.goals import (
-    CONTACT_TARGET, FALL_PENALTY, GRACE_PERIOD_S, JOINT_MASK, JOINT_TARGET,
+    CONTACT_TARGET, FALL_PENALTY, GRACE_PERIOD_S,
+    HOLD_STABLE_WEIGHT, JOINT_MASK, JOINT_TARGET,
     ROOT_HEIGHT, ROOT_QUAT, ROOT_WEIGHT, STAND_UP_BONUS,
+    STABLE_MILESTONE_BONUS, STABLE_MILESTONE_S,
     _angles_to_normalized, _goal_errors,
     pose_step_reward, sample_pose_goal, start_pose_episode,
 )
@@ -111,6 +113,88 @@ def test_goal_success_requires_holding_pose_and_contacts():
     assert info["stable"]
     assert 0.0 < info["stability_score"] <= 1.0
     assert info["dynamic_margin_m"] >= 0.015
+
+
+def test_hold_stable_pays_for_plain_stability_without_any_prior_fall():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    env.set_targets(np.zeros(len(JOINT_NAMES)))
+    env.step(60)
+    env.set_targets(env.joint_angles())
+
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = env.pelvis_height()
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (
+        *env.feet_on_floor(), *env.hand_on_floor(),
+        *env.leg_support_on_floor())
+    episode = start_pose_episode(env, goal, "hold-stable-test")
+    # The body never fell before this episode: `was_fallen` must stay False
+    # and the plain-hold reward must still pay for holding.
+    assert not episode.was_fallen
+
+    hold_stable_sum = 0.0
+    stable_steps = 0
+    milestone_paid_before_fall = None
+    for _ in range(480):  # 4 s at 120 Hz: at least one milestone is due
+        env.step()
+        _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+        hold_stable_sum += info["reward_components"]["hold_stable"]
+        if info["stable"]:
+            stable_steps += 1
+        if (milestone_paid_before_fall is None
+                and episode.stable_milestones >= 1):
+            # The body may fall later in the window (a passive stance does);
+            # what matters is that the milestone was paid while the body had
+            # never fallen — plain holding pays without any recovery history.
+            milestone_paid_before_fall = not episode.was_fallen
+
+    assert stable_steps > 0
+    assert episode.stable_milestones >= 1
+    assert milestone_paid_before_fall is True
+    dt = 1.0 / 120.0
+    expected = (HOLD_STABLE_WEIGHT * dt * stable_steps
+                + STABLE_MILESTONE_BONUS * episode.stable_milestones)
+    assert abs(hold_stable_sum - expected) < 1e-6
+    # And the reward for a plain hold beats merely surviving: the stable
+    # window here is worth far more than the +0.05/s alive trickle.
+    assert hold_stable_sum > 4 * 0.05
+
+
+def test_stable_streak_resets_when_stability_is_lost():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    env.set_targets(np.zeros(len(JOINT_NAMES)))
+    env.step(60)
+    env.set_targets(env.joint_angles())
+
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = env.pelvis_height()
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (
+        *env.feet_on_floor(), *env.hand_on_floor(),
+        *env.leg_support_on_floor())
+    episode = start_pose_episode(env, goal, "streak-reset-test")
+
+    for _ in range(120):  # 1 s of stable stance builds a streak
+        env.step()
+        _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert episode.stable_streak_s > 0.5
+
+    # Tip the body over: stability is lost, the streak resets to zero and no
+    # further plain-hold reward is paid while unstable.
+    env.data.qpos[2] = 0.3
+    mujoco.mj_forward(env.model, env.data)
+    for _ in range(24):
+        env.step()
+        _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+    assert info["reward_components"]["hold_stable"] == 0.0
+    assert episode.stable_streak_s == 0.0
+    assert episode.stable_milestones == 0
 
 
 def test_fall_is_a_terminal_negative_reward():
