@@ -51,7 +51,8 @@ def test_metrics_and_ckpt(tmp):
     ck = torch.load(os.path.join(ck_dir, files[-1]), map_location="cpu",
                     weights_only=False)
     check("checkpoint содержит веса политики",
-          "policy" in ck and "trunk.0.weight" in ck["policy"])
+          "policy" in ck and "state_encoder.0.weight" in ck["policy"]
+          and ck.get("architecture") == "goal-conditioned-tcn-v1")
     check("checkpoint содержит стадию", "stage" in ck)
 
 
