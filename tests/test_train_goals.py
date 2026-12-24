@@ -30,6 +30,17 @@ def test_sampled_goal_contract_and_does_not_mutate_physics():
     assert np.array_equal(env.data.qpos, before)
 
 
+def test_goal_curriculum_introduces_combined_body_regions():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    rng = np.random.default_rng(2026)
+    families = {
+        sample_pose_goal(env, rng, 1500)[1]
+        for _ in range(100)
+    }
+    assert any("+" in family for family in families)
+
+
 def test_goal_success_requires_holding_pose_and_contacts():
     env = EvaBodyEnv()
     env.reset(stand=True)
