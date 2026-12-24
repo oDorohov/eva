@@ -51,8 +51,11 @@ def test_sampled_joint_targets_are_reachable_for_one_sided_joints():
     env.reset(stand=True)
     rng = np.random.default_rng(20261224)
 
+    one_sided = np.isclose(env.joint_lo, 0.0)
+    assert np.any(one_sided)
+    saw_one_sided_goal = False
     for episode_index in (0, 10_000, 30_000, 60_000):
-        for _ in range(50):
+        for _ in range(100):
             goal, _ = sample_pose_goal(env, rng, episode_index)
             mask = goal[JOINT_MASK] > 0
             legal_lo = _angles_to_normalized(
@@ -61,12 +64,12 @@ def test_sampled_joint_targets_are_reachable_for_one_sided_joints():
                 env.joint_hi, env.joint_lo, env.joint_hi)
             assert np.all(goal[JOINT_TARGET][mask] >= legal_lo[mask] - 1e-6)
             assert np.all(goal[JOINT_TARGET][mask] <= legal_hi[mask] + 1e-6)
-
-    one_sided = np.isclose(env.joint_lo, 0.0)
-    assert np.any(one_sided)
-    goal, _ = sample_pose_goal(env, rng, 0)
-    selected_one_sided = one_sided & (goal[JOINT_MASK] > 0)
-    assert np.all(goal[JOINT_TARGET][selected_one_sided] >= 0.0)
+            selected_one_sided = one_sided & mask
+            if np.any(selected_one_sided):
+                saw_one_sided_goal = True
+                assert np.all(
+                    goal[JOINT_TARGET][selected_one_sided] >= 0.0)
+    assert saw_one_sided_goal
 
 
 def test_goal_success_requires_holding_pose_and_contacts():
