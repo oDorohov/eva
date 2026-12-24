@@ -80,16 +80,16 @@ PAGE = """<!doctype html>
   <span id="state"></span>
 </header>
 <main>
-  <div class="card"><h3>Reward эпизодов (rolling 20)</h3><canvas id="c1"></canvas></div>
-  <div class="card"><h3>Success rate (rolling 20)</h3><canvas id="c2"></canvas></div>
-  <div class="card"><h3>Удержание целевой позы, сек</h3><canvas id="c3"></canvas></div>
-  <div class="card"><h3>Падения за update</h3><canvas id="c4"></canvas></div>
-  <div class="card"><h3>Качество позы (potential 0–1)</h3><canvas id="c5"></canvas></div>
-  <div class="card"><h3>Ошибка позы (меньше — лучше)</h3><canvas id="c6"></canvas></div>
-  <div class="card"><h3>Доля эпизодов с падением</h3><canvas id="c7"></canvas></div>
-  <div class="card"><h3>PPO: KL и clip fraction</h3><canvas id="c8"></canvas></div>
-  <div class="card"><h3>Семейства целевых поз (последние 200)</h3><canvas id="c9"></canvas></div>
-  <div class="card"><h3>PPO: clip fraction</h3><canvas id="c10"></canvas></div>
+  <div class="card"><h3>Reward эпизодов (rolling 20) — ↑ больше лучше</h3><canvas id="c1"></canvas></div>
+  <div class="card"><h3>Success rate (rolling 20) — ↑ больше лучше</h3><canvas id="c2"></canvas></div>
+  <div class="card"><h3>Удержание целевой позы, сек — ↑ больше лучше</h3><canvas id="c3"></canvas></div>
+  <div class="card"><h3>Падения за update — ↓ меньше лучше</h3><canvas id="c4"></canvas></div>
+  <div class="card"><h3>Качество позы (potential 0–1) — ↑ больше лучше</h3><canvas id="c5"></canvas></div>
+  <div class="card"><h3>Ошибка позы — ↓ меньше лучше</h3><canvas id="c6"></canvas></div>
+  <div class="card"><h3>Доля эпизодов с падением — ↓ меньше лучше</h3><canvas id="c7"></canvas></div>
+  <div class="card"><h3>PPO: KL и clip fraction — диагностические метрики</h3><canvas id="c8"></canvas></div>
+  <div class="card"><h3>Семейства целевых поз (последние 200) — распределение, не оценка качества</h3><canvas id="c9"></canvas></div>
+  <div class="card"><h3>PPO: clip fraction — диагностическая метрика</h3><canvas id="c10"></canvas></div>
   <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
 </main>
