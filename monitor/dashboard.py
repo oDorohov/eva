@@ -182,6 +182,12 @@ def build_snapshot(run_dir: str) -> dict:
             "root_angle_error_mean": mean(recent_eps, "root_angle_error_mean"),
             "root_height_error_mean": mean(recent_eps, "root_height_error_mean"),
             "contact_error_mean": mean(recent_eps, "contact_error_mean"),
+            "dynamic_margin_mean_m": mean(recent_eps, "dynamic_margin_mean_m"),
+            "support_margin_mean_m": mean(recent_eps, "support_margin_mean_m"),
+            "com_speed_mean_m_s": mean(recent_eps, "com_speed_mean_m_s"),
+            "support_contact_mean": mean(recent_eps, "support_contact_mean"),
+            "torso_support_fraction": mean(recent_eps, "torso_support_fraction"),
+            "arm_support_fraction": mean(recent_eps, "arm_support_fraction"),
             "success_rate": mean(recent_eps, "success"),
             "falls_rate": mean(
                 [{"fallen": 1 if (e.get("falls", 0) or 0) > 0 else 0}
@@ -256,7 +262,10 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Качество позы (potential 0–1) — ↑ больше лучше</h3><canvas id="c5"></canvas></div>
   <div class="card"><h3>Ошибка позы — ↓ меньше лучше</h3><canvas id="c6"></canvas></div>
   <div class="card"><h3>Ошибка ориентации/высоты корня — ↓ меньше лучше</h3><canvas id="c11"></canvas></div>
-  <div class="card"><h3>Ошибка контактов/опоры — ↓ меньше лучше</h3><canvas id="c12"></canvas></div>
+  <div class="card"><h3>Ошибка контактов целевой задачи — ↓ меньше лучше</h3><canvas id="c12"></canvas></div>
+  <div class="card"><h3>Динамический запас опоры (capture point), м — ↑ больше лучше</h3><canvas id="c16"></canvas></div>
+  <div class="card"><h3>Скорость центра масс по горизонтали, м/с — диагностическая</h3><canvas id="c17"></canvas></div>
+  <div class="card"><h3>Доля времени с опорой корпусом/спиной — диагностическая</h3><canvas id="c18"></canvas></div>
   <div class="card"><h3>Доля эпизодов с падением — ↓ меньше лучше</h3><canvas id="c7"></canvas></div>
   <div class="card"><h3>PPO: точный KL политики и clip fraction — диагностика</h3><canvas id="c8"></canvas></div>
   <div class="card"><h3>Семейства целевых поз (последние 200) — распределение, не оценка качества</h3><canvas id="c9"></canvas></div>
@@ -320,6 +329,9 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??e.pose_error??e.pose_error_final??0),'#d18c7f',false,0,2);
  draw(document.getElementById('c11'),eps.map(e=>((e.root_angle_error_mean??0)+(e.root_height_error_mean??0))/2),'#7fa8d1',false,0,1);
  draw(document.getElementById('c12'),eps.map(e=>e.contact_error_mean??0),'#d1c07f',false,0,1);
+ draw(document.getElementById('c16'),eps.map(e=>e.dynamic_margin_mean_m??-1),'#7fd1ae',false,-0.5,0.5);
+ draw(document.getElementById('c17'),eps.map(e=>e.com_speed_mean_m_s??0),'#7fa8d1',false,0,2);
+ draw(document.getElementById('c18'),eps.map(e=>e.torso_support_fraction??0),'#d1c07f',false,0,1);
  draw(document.getElementById('c7'),roll(e=>e.falls>0?1:0),'#d18c7f',false,0,1);
  draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
  draw(document.getElementById('c10'),d.updates.slice(-400).map(u=>u.ppo_clip_fraction??0),'#d1c07f',false,0,1);
