@@ -4,9 +4,8 @@
 - наблюдение = env.observation() (173): базовое состояние + суставы +
   контакты стоп/кистей/ног, локальная гравитация и опорная геометрия
   (docs/09 § 2);
-- действие = 65 целевых углов (рад) в нормированном пространстве
-  [-1, 1] гауссовой политики; при применении клиппуются по
-  joint_lo/joint_hi (env.set_targets клиппует сам);
+- действие = 65 значений в [-1, 1] от tanh-squashed Gaussian policy;
+  log-probability учитывает якобиан tanh-преобразования;
 - value head для GAE; log_std — общий параметр, инициализация 0.3 рад.
 
 Реализация минимальная и читаемая (PPO-clip + GAE-lambda), чтобы её
@@ -59,18 +58,29 @@ class ActorCritic(nn.Module):
         d = torch.distributions.Normal(mu, std)
         return d, val
 
+    @staticmethod
+    def squashed_log_prob(dist, action: torch.Tensor) -> torch.Tensor:
+        """Log-probability of tanh-squashed Gaussian actions.
+
+        action must be in (-1, 1). The inverse tanh recovers the Gaussian
+        sample and the Jacobian term accounts for the tanh transform.
+        """
+        eps = 1e-6
+        a = action.clamp(-1.0 + eps, 1.0 - eps)
+        pre_tanh = 0.5 * (torch.log1p(a) - torch.log1p(-a))
+        log_det = 2.0 * (np.log(2.0) - pre_tanh
+                         - torch.nn.functional.softplus(-2.0 * pre_tanh))
+        return (dist.log_prob(pre_tanh) - log_det).sum(-1)
+
     def act(self, obs: np.ndarray, deterministic: bool = False):
-        """Один шаг: obs (OBS_DIM,) -> (action (65,), logprob, value)."""
+        """Один шаг: obs (OBS_DIM,) -> bounded action (65,), logprob, value."""
         with torch.no_grad():
             t = torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0)
             d, val = self.dist(t)
-            if deterministic:
-                a = d.mean
-                lp = d.log_prob(a).sum(-1)
-            else:
-                a = d.sample()
-                lp = d.log_prob(a).sum(-1)
-        return a[0].numpy(), float(lp[0]), float(val[0])
+            raw = d.mean if deterministic else d.sample()
+            action = torch.tanh(raw)
+            lp = self.squashed_log_prob(d, action)
+        return action[0].numpy(), float(lp[0]), float(val[0])
 
 
 def gae(rewards, values, dones, gamma, lam):
@@ -111,7 +121,7 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
     stats = {}
     for _ in range(cfg.epochs):
         d, val = policy.dist(obs)
-        lp = d.log_prob(acts).sum(-1)
+        lp = policy.squashed_log_prob(d, acts)
         ratio = (lp - old_lp).exp()
         surr1 = ratio * adv
         surr2 = ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv
