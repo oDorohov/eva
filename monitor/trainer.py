@@ -441,9 +441,13 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
     # trunk'а differed'ась между процессами (инвариант T1 ломался на v1).
     torch.manual_seed(seed0 * 7919 + 17)
     ppo_cfg = PPOCfg()
-    policy = ActorCritic(init_log_std=ppo_cfg.init_log_std)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    policy = ActorCritic(
+        init_log_std=ppo_cfg.init_log_std).to(device)
     torch.set_num_threads(1)
     opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
+    log_rec({"type": "event", "ts": time.time(),
+             "msg": f"PPO learner device: {device}"})
     if warm_start:
         # дообучение с чекпоинта прошлого прогона: веса загружаем,
         # оптимизатор и curriculum стартуют свежими (награда та же).
@@ -694,14 +698,20 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                 obs_end = OBS_DIM
                 act_end = obs_end + ACT_DIM
                 buf = {
-                    "obs": torch.as_tensor(big[:, :, :obs_end]),
-                    "acts": torch.as_tensor(big[:, :, obs_end:act_end]),
-                    "logp": torch.as_tensor(big[:, :, act_end]),
-                    "value": torch.as_tensor(big[:, :, act_end + 1]),
-                    "rew": torch.as_tensor(big[:, :, act_end + 2]),
-                    "done": torch.as_tensor(big[:, :, act_end + 3]),
+                    "obs": torch.as_tensor(
+                        big[:, :, :obs_end], device=device),
+                    "acts": torch.as_tensor(
+                        big[:, :, obs_end:act_end], device=device),
+                    "logp": torch.as_tensor(big[:, :, act_end], device=device),
+                    "value": torch.as_tensor(
+                        big[:, :, act_end + 1], device=device),
+                    "rew": torch.as_tensor(
+                        big[:, :, act_end + 2], device=device),
+                    "done": torch.as_tensor(
+                        big[:, :, act_end + 3], device=device),
                     "last_value": torch.as_tensor(
-                        np.asarray(last_values, dtype=np.float32)),
+                        np.asarray(last_values, dtype=np.float32),
+                        device=device),
                 }
                 stats = ppo_update(buf, policy, opt, ppo_cfg)
                 t2 = time.monotonic()
