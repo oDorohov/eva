@@ -39,7 +39,7 @@ def test_effort_detects_arm_load_without_changing_observation_contract():
     assert loaded["groups"]["arms"]["rms"] > baseline["groups"]["arms"]["rms"]
     assert loaded["groups"]["arms"]["peak"] > 0.0
     assert loaded["groups"]["legs"]["rms"] == baseline["groups"]["legs"]["rms"]
-    assert env.observation().shape == (173,)
+    assert env.observation().shape == (182,)
 
 
 def test_effort_is_read_only():

@@ -199,7 +199,7 @@ def test_ppo():
     buf = collect(policy, env, 200)
     env.reset(stand=True)
     obs = env.observation()
-    check("env observation: 173 компонента", obs.shape == (OBS_DIM,) and OBS_DIM == 173)
+    check("env observation: 182 компонента", obs.shape == (OBS_DIM,) and OBS_DIM == 182)
     check("observation: локальная гравитация направлена вниз в стойке",
           np.allclose(obs[145:148], [0.0, 0.0, -1.0], atol=1e-6))
     check("observation: опорные координаты конечны",
@@ -207,8 +207,13 @@ def test_ppo():
     check("observation: шесть контактных флагов бинарны",
           np.isin(obs[143:145].tolist() + obs[169:173].tolist(),
                   [0.0, 1.0]).all())
+    check("observation: блок равновесия конечен и в допустимых границах",
+          np.isfinite(obs[173:182]).all()
+          and abs(obs[177]) <= 0.5
+          and obs[178] in (0.0, 1.0) and obs[179] in (0.0, 1.0)
+          and np.all(np.abs(obs[180:182]) <= 3.0))
     check("rollout: формы буфера", buf["obs"].shape == (200, OBS_DIM)
-          and OBS_DIM == 173 and buf["acts"].shape == (200, 65)
+          and OBS_DIM == 182 and buf["acts"].shape == (200, 65)
           and buf["rew"].shape == (200,))
     adv = gae(buf["rew"].unsqueeze(1), buf["value"].unsqueeze(1),
               buf["done"].unsqueeze(1), 0.99, 0.95)
