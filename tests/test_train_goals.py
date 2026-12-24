@@ -90,3 +90,35 @@ def test_fall_is_a_terminal_negative_reward():
     assert not info["stable"]
     assert reward == -8.0
     assert info["hold_s"] == 0.0
+
+
+def test_non_upright_goal_does_not_use_standing_fall_thresholds():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    lying_quat = np.array([0.70710678, 0.0, 0.70710678, 0.0])
+    env.data.qpos[qadr:qadr + 3] = [0.0, 0.0, 0.12]
+    env.data.qpos[qadr + 3:qadr + 7] = lying_quat
+    mujoco.mj_forward(env.model, env.data)
+
+    # Legacy classifier remains upright-only and would reject this pose.
+    assert env.is_fallen()
+    # The same physical state is not a terminal fall for a matching
+    # intentionally non-upright task.
+    assert not env.is_fallen_for_goal(lying_quat, 0.12)
+    # A standing goal still uses the original fall thresholds.
+    assert env.is_fallen_for_goal((1.0, 0.0, 0.0, 0.0), 0.83)
+
+    env.data.qpos[qadr + 2] = 0.01
+    mujoco.mj_forward(env.model, env.data)
+    assert env.is_fallen_for_goal(lying_quat, 0.12)
+
+
+def test_invalid_goal_orientation_is_a_terminal_failure():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    assert env.is_fallen_for_goal((0.0, 0.0, 0.0, 0.0), 0.12)
+    assert env.is_fallen_for_goal((float("nan"), 0.0, 0.0, 0.0), 0.12)
+
