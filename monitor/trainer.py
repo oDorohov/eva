@@ -196,7 +196,13 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     contact_err_sum = [0.0] * n_envs
     root_angle_err_sum = [0.0] * n_envs
     root_height_err_sum = [0.0] * n_envs
-    pose_samples = [0] * n_envs\n    stable_current_s = [0.0] * n_envs\n    stable_best_s = [0.0] * n_envs\n    stable_total_s = [0.0] * n_envs\n    stable_steps = [0] * n_envs\n    stability_score_sum = [0.0] * n_envs\n    need_goal = [True] * n_envs
+    pose_samples = [0] * n_envs
+    stable_current_s = [0.0] * n_envs
+    stable_best_s = [0.0] * n_envs
+    stable_total_s = [0.0] * n_envs
+    stable_steps = [0] * n_envs
+    stability_score_sum = [0.0] * n_envs
+    need_goal = [True] * n_envs
     steps_cnt = [0] * n_envs
     pending_weights = []
     waiting = [0] * n_envs   # версия гейта, ожидающая весов (0 = не ждёт)
@@ -341,7 +347,17 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 contact_err_sum[j] += ce
                 root_angle_err_sum[j] += float(pose_info["root_angle_error"])
                 root_height_err_sum[j] += float(pose_info["root_height_error"])
-                pose_samples[j] += 1\n                dt = 1.0 / FPS\n                if pose_info.get("stable", False):\n                    stable_current_s[j] += dt\n                    stable_total_s[j] += dt\n                    stable_steps[j] += 1\n                    stable_best_s[j] = max(stable_best_s[j], stable_current_s[j])\n                else:\n                    stable_current_s[j] = 0.0\n                stability_score_sum[j] += float(pose_info.get("stability_score", 0.0))\n            fallen = env.is_fallen()
+                pose_samples[j] += 1
+                dt = 1.0 / FPS
+                if pose_info.get("stable", False):
+                    stable_current_s[j] += dt
+                    stable_total_s[j] += dt
+                    stable_steps[j] += 1
+                    stable_best_s[j] = max(stable_best_s[j], stable_current_s[j])
+                else:
+                    stable_current_s[j] = 0.0
+                stability_score_sum[j] += float(pose_info.get("stability_score", 0.0))
+            fallen = env.is_fallen()
             if fallen and not was_fallen[j]:
                 falls[j] += 1
             was_fallen[j] = fallen
@@ -373,7 +389,13 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                        "length": round(t, 3),
                        "balance_s": round(
                            stable_best_s[j] if policy_mode == "ppo"
-                           else eps[j].best_upright_time, 3),\n                       "balance_best_s": round(\n                           stable_best_s[j] if policy_mode == "ppo"\n                           else eps[j].best_upright_time, 3),\n                       "balance_total_s": round(\n                           stable_total_s[j] if policy_mode == "ppo"\n                           else eps[j].total_upright_time, 3),\n                       "balance_fraction": round(\n                           stable_steps[j] / max(1, pose_samples[j]), 4)\n                           if policy_mode == "ppo" else None,
+                           else eps[j].best_upright_time, 3),\n                       "balance_best_s": round(
+                           stable_best_s[j] if policy_mode == "ppo"
+                           else eps[j].best_upright_time, 3),\n                       "balance_total_s": round(
+                           stable_total_s[j] if policy_mode == "ppo"
+                           else eps[j].total_upright_time, 3),\n                       "balance_fraction": round(
+                           stable_steps[j] / max(1, pose_samples[j]), 4)
+                           if policy_mode == "ppo" else None,
                        "upright_total_s": (None if policy_mode == "ppo"
                                            else round(eps[j].total_upright_time, 3)),
                        "falls": falls[j],
@@ -419,7 +441,13 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 contact_err_sum[j] = 0.0
                 root_angle_err_sum[j] = 0.0
                 root_height_err_sum[j] = 0.0
-                pose_samples[j] = 0\n                stable_current_s[j] = 0.0\n                stable_best_s[j] = 0.0\n                stable_total_s[j] = 0.0\n                stable_steps[j] = 0\n                stability_score_sum[j] = 0.0\n                need_goal[j] = True
+                pose_samples[j] = 0
+                stable_current_s[j] = 0.0
+                stable_best_s[j] = 0.0
+                stable_total_s[j] = 0.0
+                stable_steps[j] = 0
+                stability_score_sum[j] = 0.0
+                need_goal[j] = True
                 if policy_mode == "ppo":
                     global_episode_index = (
                         ep_ids[j] * n_workers * n_envs
