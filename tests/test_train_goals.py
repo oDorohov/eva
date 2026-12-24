@@ -195,3 +195,18 @@ def test_transition_oriented_goal_is_not_failed_by_low_pelvis_or_tilt():
     assert not env.is_fallen_for_goal(
         (0.70710678, 0.0, 0.70710678, 0.0), 0.12)
 
+def test_explicit_transition_mode_prevents_false_fall_during_stand_up():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    env.data.qpos[qadr + 2] = 0.08
+    env.data.qpos[qadr + 3:qadr + 7] = [0.70710678, 0.0, 0.70710678, 0.0]
+    mujoco.mj_forward(env.model, env.data)
+
+    upright = (1.0, 0.0, 0.0, 0.0)
+    assert env.is_fallen_for_goal(upright, 0.83)
+    assert not env.is_fallen_for_goal(
+        upright, 0.83, allow_transition=True)
+\n
