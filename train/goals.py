@@ -22,6 +22,28 @@ ROOT_HEIGHT = 134
 ROOT_WEIGHT = 135
 CONTACT_TARGET = slice(136, 142)  # feet, hands, leg-support contacts
 
+# --- dynamic balance reward ------------------------------------------------
+# The dynamic margin (signed distance from the LIP capture point to the
+# support hull) is the only balance quantity that survives the onset of a
+# fall. It is rewarded as a *potential difference* so the signal does not
+# vanish when the capture point leaves the support region, and so it does
+# not reward absolute position (which would freeze the recovery phase).
+MARGIN_CLIP = 1.0             # metres, sanity clip of the margin
+BALANCE_WEIGHT = 8.0          # reward per metre of margin improvement
+BALANCE_STEP_CAP = 0.05       # metres per step: rate limit at 120 Hz
+INSIDE_MARGIN = 0.015         # same dynamic threshold as `stable`
+INSIDE_BONUS = 0.5            # one-time bonus for re-entering the region
+INSIDE_BONUS_COOLDOWN_S = 0.25
+# --- near-fall signal -------------------------------------------------------
+# Intermediate dynamic state between "stable" and the terminal fall. It
+# penalises the danger zone and distinguishes states that are still losing
+# balance from states that are recovering. It is never positive, so
+# lingering in the danger zone can never beat standing outside of it.
+NEAR_FALL_MARGIN = -0.08      # danger zone boundary (capture point outside)
+NEAR_FALL_FULL = -0.30        # deep danger: full penalty
+NEAR_FALL_WEIGHT = 2.0        # max penalty rate in the danger zone
+NEAR_FALL_RATE = 0.3          # m/s margin speed for full worse/better
+
 _GROUPS = {
     "torso": tuple(n for n in JOINT_NAMES if n.startswith(
         ("spine", "chest", "neck"))),
@@ -157,6 +179,14 @@ class PoseEpisode:
     success_awarded: bool = False
     transition_allowed: bool = False
     steps: int = 0
+    # Dynamic-balance reward state and recovery diagnostics:
+    prev_dynamic_margin: float = 0.0
+    inside_bonus_cooldown_s: float = 0.0
+    outside_margin: bool = False
+    recovery_attempts: int = 0
+    recovery_successes: int = 0
+    near_fall_seen: bool = False
+    near_fall_steps: int = 0
 
 
 def start_pose_episode(env, goal: np.ndarray, family: str,
@@ -169,10 +199,15 @@ def start_pose_episode(env, goal: np.ndarray, family: str,
     """
     errors = _goal_errors(env, goal)
     potential = _potential(errors, float(goal[ROOT_WEIGHT]))
+    support = env.support_state()
+    margin0 = float(np.clip(support["dynamic_margin"],
+                            -MARGIN_CLIP, MARGIN_CLIP))
     return PoseEpisode(goal=goal.copy(), family=family,
                        previous_potential=potential,
                        best_potential=potential,
-                       transition_allowed=bool(transition_allowed))
+                       transition_allowed=bool(transition_allowed),
+                       prev_dynamic_margin=margin0,
+                       outside_margin=margin0 < NEAR_FALL_MARGIN)
 
 
 def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
@@ -182,6 +217,15 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     because an episode survives for more 120 Hz simulation frames.
     Progress shaping is bounded by the potential range, while falling is
     an explicit terminal failure with a cost larger than ordinary progress.
+
+    Balance is a separate dense channel: the dynamic margin (capture point
+    to support hull) is rewarded as a potential difference, so improving
+    balance pays even while the capture point is outside the support
+    region, and a one-time bonus rewards re-entering the region. The
+    near-fall term adds an intermediate danger signal that distinguishes
+    recovering states from states still losing balance; it is never
+    positive, so falling is never made profitable. All components are
+    returned separately in pose_info["reward_components"].
     """
     errors = _goal_errors(env, episode.goal)
     potential = _potential(errors, float(episode.goal[ROOT_WEIGHT]))
@@ -211,33 +255,95 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         root_angle + height_error + contact_error)))
     stability_score = pose_quality * dynamic_support_score
 
+    # Per-step reward components, kept separate for diagnostics. The total
+    # reward is their sum; each component is reported in pose_info so the
+    # trainer can aggregate them per episode and per update window.
+    components = {"progress": 0.0, "alive": 0.0, "stability": 0.0,
+                  "balance": 0.0, "inside_bonus": 0.0, "near_fall": 0.0,
+                  "hold": 0.0, "damping": 0.0, "success": 0.0, "fall": 0.0}
+    # The margin used by the balance terms is always finite: support_state()
+    # falls back to a kinematic foot estimate when there is no contact.
+    margin = float(np.clip(support["dynamic_margin"],
+                           -MARGIN_CLIP, MARGIN_CLIP))
+    danger = float(np.clip(
+        (NEAR_FALL_MARGIN - margin) / (NEAR_FALL_MARGIN - NEAR_FALL_FULL),
+        0.0, 1.0))
+    near_fall_active = danger > 0.0
+
     if fallen:
         episode.hold_s = 0.0
+        components["fall"] = -8.0
         reward = -8.0
     else:
+        reward = 0.0
         # Potential-difference shaping rewards actual movement toward the
         # requested pose and penalizes moving away from it.
-        reward = 4.0 * (potential - episode.previous_potential)
-        reward += 0.05 * dt  # small alive term; not a substitute for skill
+        components["progress"] = 4.0 * (potential - episode.previous_potential)
+        reward += components["progress"]
+        components["alive"] = 0.05 * dt  # not a substitute for skill
+        reward += components["alive"]
         # A deliberately small, task-relative stability signal. It rewards
         # controlled support without imposing a permanently upright posture.
-        # Make balance a learnable dense signal rather than a nearly
-        # invisible bonus next to the terminal fall penalty. This term is
-        # independent of joint-goal completion: staying upright and supported
-        # is useful even while the requested limb pose is still inaccurate.
-        reward += 1.0 * stability_score * dt
+        components["stability"] = 1.0 * stability_score * dt
+        reward += components["stability"]
+        # Continuous balance progress: the dynamic margin as a potential.
+        # Moving the capture point toward (or inside) the support region is
+        # rewarded; moving away is penalised. This survives the recovery
+        # transient where the old stability bonus collapsed to zero.
+        prev_margin = episode.prev_dynamic_margin
+        dm_delta = float(np.clip(margin - prev_margin,
+                                 -BALANCE_STEP_CAP, BALANCE_STEP_CAP))
+        components["balance"] = BALANCE_WEIGHT * dm_delta
+        reward += components["balance"]
+        episode.prev_dynamic_margin = margin
+        # One-time bonus when the capture point re-enters the support
+        # region, rate-limited so oscillation at the boundary cannot farm.
+        if (margin >= INSIDE_MARGIN and prev_margin < INSIDE_MARGIN
+                and episode.inside_bonus_cooldown_s <= 0.0):
+            components["inside_bonus"] = INSIDE_BONUS
+            reward += INSIDE_BONUS
+            episode.inside_bonus_cooldown_s = INSIDE_BONUS_COOLDOWN_S
+        else:
+            episode.inside_bonus_cooldown_s = max(
+                0.0, episode.inside_bonus_cooldown_s - dt)
+        # Near-fall: penalise the danger zone; halve the penalty while the
+        # margin is improving so recovering states are distinguishable from
+        # states that are still losing balance. Never positive. Scaled by dt
+        # like the other per-second terms so the danger phase cannot
+        # accumulate into a penalty larger than the terminal fall.
+        dm_rate = dm_delta / dt
+        better = float(np.clip(dm_rate / NEAR_FALL_RATE, 0.0, 1.0))
+        components["near_fall"] = (
+            -NEAR_FALL_WEIGHT * danger * (1.0 - 0.5 * better) * dt)
+        reward += components["near_fall"]
+        # Recovery bookkeeping for diagnostics: an attempt starts when the
+        # capture point enters the danger zone; it succeeds when the margin
+        # returns to the stable inside threshold.
+        outside_now = margin < NEAR_FALL_MARGIN
+        if outside_now and not episode.outside_margin:
+            episode.recovery_attempts += 1
+        elif not outside_now and episode.outside_margin \
+                and margin >= INSIDE_MARGIN:
+            episode.recovery_successes += 1
+        episode.outside_margin = outside_now
+        if near_fall_active:
+            episode.near_fall_seen = True
+            episode.near_fall_steps += 1
         if reached:
             # Damping is useful while holding a completed pose, but must
             # not punish the movement required to reach or transition
             # between poses.
-            reward -= 0.015 * float(
+            components["damping"] = -0.015 * float(
                 np.mean(np.abs(env.joint_velocities()))) * dt
+            reward += components["damping"]
             episode.hold_s += dt
-            reward += 1.5 * dt  # explicit reward for maintaining the pose
+            components["hold"] = 1.5 * dt  # maintaining the pose
+            reward += components["hold"]
         else:
             episode.hold_s = 0.0
         episode.best_hold_s = max(episode.best_hold_s, episode.hold_s)
         if episode.hold_s >= 0.5 and not episode.success_awarded:
+            components["success"] = 2.5
             reward += 2.5
             episode.success_awarded = True
 
@@ -269,4 +375,13 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "stability_score": stability_score,
         "success": episode.best_hold_s >= 0.5,
         "fallen": fallen,
+        # --- balance diagnostics -----------------------------------------
+        "reward_components": components,
+        "dynamic_margin_used": margin,
+        "capture_point_error": float(max(0.0, -margin)),
+        "danger": danger,
+        "near_fall": bool(near_fall_active),
+        "support_fallback": bool(support["support_fallback"]),
+        "recovery_attempts": episode.recovery_attempts,
+        "recovery_successes": episode.recovery_successes,
     }
