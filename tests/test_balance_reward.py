@@ -55,7 +55,10 @@ def test_capture_point_inside_support_gives_positive_margin():
     support = env.support_state()
     assert support["contact_count"] > 0
     assert not support["support_fallback"]
-    # Standing with the COM over the feet: the capture point is inside.
+    # Standing with the COM over the feet: the capture point is inside a
+    # genuine contact region, so the support is confirmed.
+    assert support["support_region_ok"]
+    assert support["support_confirmed"]
     assert support["dynamic_margin"] > 0.0
     assert np.isfinite(support["dynamic_margin"])
 
@@ -98,6 +101,92 @@ def test_balance_reward_negative_when_moving_away_from_support():
     assert info_out["reward_components"]["balance"] < 0.0
 
 
+def test_fallback_support_not_counted_as_real_recovery():
+    env = _standing_env()
+    _, goal, episode = _make_episode(env)
+    # Leave the danger zone first so the next transition is a recovery.
+    _set_com_velocity(env, 1.5)
+    _, outside = pose_step_reward(env, episode)
+    assert outside["dynamic_margin_used"] < 0.0
+    assert episode.recovery_attempts >= 1
+    # Pretend the support is the unconfirmed kinematic fallback estimate but
+    # the margin reads inside: no inside bonus, no recovery success.
+    real_state = env.support_state
+
+    def patched():
+        s = dict(real_state())
+        s["dynamic_margin"] = 0.05
+        s["support_fallback"] = True
+        s["support_confirmed"] = False
+        return s
+
+    env.support_state = patched
+    try:
+        _, inside = pose_step_reward(env, episode)
+    finally:
+        env.support_state = real_state
+    assert inside["dynamic_margin_used"] >= INSIDE_MARGIN
+    assert inside["support_fallback"]
+    assert not inside["support_confirmed"]
+    assert inside["reward_components"]["inside_bonus"] == 0.0
+    assert episode.recovery_successes == 0
+    # The continuous balance signal still works on the fallback estimate.
+    assert inside["reward_components"]["balance"] > 0.0
+    assert np.isfinite(inside["reward_components"]["balance"])
+
+
+def test_confirmed_contact_recovery_counts_success():
+    env = _standing_env()
+    _, goal, episode = _make_episode(env)
+    assert env.support_state()["support_confirmed"]
+    # Push the capture point into the danger zone, then bring it back onto
+    # the real contact region: the recovery is confirmed and counted.
+    _set_com_velocity(env, 1.5)
+    _, outside = pose_step_reward(env, episode)
+    assert outside["dynamic_margin_used"] < NEAR_FALL_MARGIN
+    assert episode.recovery_attempts >= 1
+    _set_com_velocity(env, 0.0)
+    _, inside = pose_step_reward(env, episode)
+    assert inside["support_confirmed"]
+    assert inside["reward_components"]["inside_bonus"] > 0.0
+    assert episode.recovery_successes >= 1
+
+
+def test_balance_reward_works_in_fallback_mode():
+    env = _standing_env()
+    # Lift the body: feet leave the floor, support falls back to the
+    # kinematic foot segment (a line, not a region).
+    root_id = mujoco.mj_name2id(
+        env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
+    qadr = env.model.jnt_qposadr[root_id]
+    env.data.qpos[qadr + 2] += 0.25
+    mujoco.mj_forward(env.model, env.data)
+    support = env.support_state()
+    assert support["contact_count"] == 0
+    assert support["support_fallback"]
+    assert not support["support_confirmed"]
+
+    _, goal, episode = _make_episode(env, seed=2)
+    _set_com_velocity(env, 0.0)
+    _, base = pose_step_reward(env, episode)
+    _set_com_velocity(env, 1.5)
+    _, away = pose_step_reward(env, episode)
+    _set_com_velocity(env, -0.5)
+    _, toward = pose_step_reward(env, episode)
+    for info in (base, away, toward):
+        assert np.isfinite(info["dynamic_margin_used"])
+        assert np.isfinite(info["reward_components"]["balance"])
+        # The segment estimate never certifies an inside state.
+        assert info["reward_components"]["inside_bonus"] == 0.0
+        assert not info["support_confirmed"]
+    # Moving the capture point away from the foot segment is penalised,
+    # moving back toward it is rewarded: the balance channel stays alive
+    # in fallback mode.
+    assert away["reward_components"]["balance"] < 0.0
+    assert toward["reward_components"]["balance"] > 0.0
+    assert episode.recovery_successes == 0
+
+
 def test_no_support_uses_finite_fallback_estimate_without_nan():
     env = _standing_env()
     root_id = mujoco.mj_name2id(
@@ -110,6 +199,11 @@ def test_no_support_uses_finite_fallback_estimate_without_nan():
     support = env.support_state()
     assert support["contact_count"] == 0
     assert support["support_fallback"]
+    # The kinematic foot estimate is a segment, not a region: degenerate
+    # margin, unconfirmed support.
+    assert not support["support_region_ok"]
+    assert not support["support_confirmed"]
+    assert support["dynamic_margin"] <= 0.0
     assert np.isfinite(support["dynamic_margin"])
     assert np.isfinite(support["support_margin"])
     assert not support["supported"]
@@ -252,6 +346,9 @@ def test_observation_dimension_and_ppo_compatibility():
 
     # One PPO step on a minimal batch with the new dimensionality.
     from train.ppo import PPOCfg, make_ppo_optimizer, ppo_update, gae
+    cfg = PPOCfg()
+    assert cfg.gamma == 0.999
+    assert cfg.lam == 0.97
     T, B = 8, 2
     buf = {
         "obs": torch.randn(T, B, OBS_DIM),

@@ -377,6 +377,24 @@ class EvaBodyEnv:
             points_xy = np.array([self.foot_xy("r"), self.foot_xy("l")])
             support_fallback = True
         hull = self._convex_hull_2d(points_xy)
+        # A genuine 2D support region needs at least three non-collinear
+        # contact points. One foot on tiptoe, two collinear contacts, or the
+        # kinematic fallback (two foot positions form a segment, not a
+        # region) all collapse to a degenerate hull whose signed margin is
+        # <= 0 everywhere.
+        hull_area = 0.0
+        if len(hull) >= 3:
+            hx, hy = hull[:, 0], hull[:, 1]
+            hull_area = 0.5 * abs(float(np.dot(hx, np.roll(hy, -1))
+                                        - np.dot(hy, np.roll(hx, -1))))
+        support_region_ok = bool(len(hull) >= 3 and hull_area > 1e-6)
+        # Confirmed support: physical contacts exist AND they form a proper
+        # region. Only this may certify "returned inside the real support"
+        # semantics (inside_bonus, recovery_successes). The degenerate or
+        # fallback margin still drives the continuous balance signal: it
+        # measures approach toward the presumed support without certifying
+        # an inside state.
+        support_confirmed = bool(contact_count > 0 and support_region_ok)
         com_xy = com[:2].copy()
         height = max(float(com[2] - support_plane_z), 0.05)
         capture_point = com_xy + com_velocity[:2] / np.sqrt(9.81 / height)
@@ -397,6 +415,8 @@ class EvaBodyEnv:
             "dynamic_margin": float(dynamic_margin),
             "supported": bool(contact_count > 0),
             "support_fallback": support_fallback,
+            "support_region_ok": support_region_ok,
+            "support_confirmed": support_confirmed,
         }
 
     def _root_pose(self):

@@ -296,9 +296,13 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         components["balance"] = BALANCE_WEIGHT * dm_delta
         reward += components["balance"]
         episode.prev_dynamic_margin = margin
-        # One-time bonus when the capture point re-enters the support
-        # region, rate-limited so oscillation at the boundary cannot farm.
+        # One-time bonus when the capture point re-enters a CONFIRMED support
+        # region (physical contacts forming a proper 2D area). The fallback
+        # foot-segment estimate never certifies an inside state: its margin
+        # is <= 0 by construction and only feeds the balance signal above.
+        # Rate-limited so oscillation at the boundary cannot farm.
         if (margin >= INSIDE_MARGIN and prev_margin < INSIDE_MARGIN
+                and support["support_confirmed"]
                 and episode.inside_bonus_cooldown_s <= 0.0):
             components["inside_bonus"] = INSIDE_BONUS
             reward += INSIDE_BONUS
@@ -317,13 +321,16 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
             -NEAR_FALL_WEIGHT * danger * (1.0 - 0.5 * better) * dt)
         reward += components["near_fall"]
         # Recovery bookkeeping for diagnostics: an attempt starts when the
-        # capture point enters the danger zone; it succeeds when the margin
-        # returns to the stable inside threshold.
+        # capture point enters the danger zone. A success requires the margin
+        # to return past the stable inside threshold AND the support to be
+        # confirmed (real contacts forming a proper region); the fallback
+        # segment estimate cannot certify a recovery.
         outside_now = margin < NEAR_FALL_MARGIN
         if outside_now and not episode.outside_margin:
             episode.recovery_attempts += 1
         elif not outside_now and episode.outside_margin \
-                and margin >= INSIDE_MARGIN:
+                and margin >= INSIDE_MARGIN \
+                and support["support_confirmed"]:
             episode.recovery_successes += 1
         episode.outside_margin = outside_now
         if near_fall_active:
@@ -382,6 +389,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "danger": danger,
         "near_fall": bool(near_fall_active),
         "support_fallback": bool(support["support_fallback"]),
+        "support_confirmed": bool(support.get("support_confirmed", False)),
         "recovery_attempts": episode.recovery_attempts,
         "recovery_successes": episode.recovery_successes,
     }
