@@ -23,14 +23,18 @@ ARCHITECTURE_VERSION = "goal-conditioned-tcn-v1"
 
 @dataclass
 class PPOCfg:
-    gamma: float = 0.99
-    lam: float = 0.95
-    clip: float = 0.2
+    # Policy acts at 120 Hz. gamma=0.999 gives an effective
+    # discounted horizon of roughly 8 seconds instead of <1 second.
+    gamma: float = 0.999
+    lam: float = 0.995
+    clip: float = 0.15
     epochs: int = 4
+    target_kl: float = 0.015
+    learning_rate: float = 1e-4
     ent_coef: float = 1e-3
     vf_coef: float = 0.5
     clip_grad: float = 0.5
-    init_log_std: float = np.log(0.3)
+    init_log_std: float = np.log(0.2)
 
 
 class ActorCritic(nn.Module):
@@ -199,11 +203,13 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
         initial_approx_kl = ((initial_ratio - 1.0) - initial_logratio).mean()
         initial_ratio_mean = initial_ratio.mean()
     stats = {}
+    epochs_completed = 0
+    early_stopped = False
     for _ in range(cfg.epochs):
         d, val = policy.dist(obs, goal, history)
         lp = policy.squashed_log_prob(d, acts)
         logratio = lp - old_lp
-        ratio = logratio.exp()
+        ratio = logratio.clamp(-20.0, 20.0).exp()
         surr1 = ratio * adv
         surr2 = ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv
         l_clip = -torch.min(surr1, surr2).mean()
@@ -214,22 +220,37 @@ def ppo_update(buf: dict, policy: ActorCritic, opt: torch.optim.Optimizer,
         loss.backward()
         grad_norm = nn.utils.clip_grad_norm_(policy.parameters(), cfg.clip_grad)
         opt.step()
+        epochs_completed += 1
+        # Measure the policy AFTER the optimizer step. The previous
+        # implementation reported pre-step KL and could not stop an
+        # update that had already moved too far.
         with torch.no_grad():
-            approx_kl = ((ratio - 1.0) - logratio).mean()
-            clip_fraction = ((ratio - 1.0).abs() > cfg.clip).float().mean()
+            updated_dist, updated_value = policy.dist(obs, goal, history)
+            updated_lp = policy.squashed_log_prob(updated_dist, acts)
+            updated_logratio = updated_lp - old_lp
+            updated_ratio = updated_logratio.clamp(-20.0, 20.0).exp()
+            approx_kl = ((updated_ratio - 1.0)
+                         - updated_logratio).mean()
+            clip_fraction = ((updated_ratio - 1.0).abs()
+                             > cfg.clip).float().mean()
             stats = {
                 "clip": float(l_clip), "vf": float(l_vf), "ent": float(l_ent),
                 "initial_approx_kl": float(initial_approx_kl),
                 "initial_ratio_mean": float(initial_ratio_mean),
                 "approx_kl": float(approx_kl),
                 "clip_fraction": float(clip_fraction),
-                "policy_std": float(d.scale.mean()),
-                "mu_abs": float(d.mean.abs().mean()),
+                "policy_std": float(updated_dist.scale.mean()),
+                "mu_abs": float(updated_dist.mean.abs().mean()),
                 "action_saturation": float((acts.abs() >= 0.99).float().mean()),
                 "grad_norm": float(grad_norm),
                 "return_mean": float(ret.mean()),
                 "return_std": float(ret.std(unbiased=False)),
+                "epochs_completed": float(epochs_completed),
             }
+        if float(approx_kl) > cfg.target_kl:
+            early_stopped = True
+            break
+    stats["early_stopped"] = float(early_stopped)
     return stats
 
 
