@@ -60,6 +60,8 @@ def main() -> int:
     history = np.zeros((HISTORY_LEN, HISTORY_FRAME_DIM), dtype=np.float32)
     episode_index = 0
     goal_family = ""
+    goal = None
+    t0 = time.monotonic()
 
     def reset_episode():
         nonlocal episode_index, goal_family, goal, t0
