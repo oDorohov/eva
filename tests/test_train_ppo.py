@@ -52,6 +52,7 @@ def test_ppo():
     opt = torch.optim.Adam(policy.parameters(), lr=3e-4)
     env = EvaBodyEnv()
     buf = collect(policy, env, 200)
+    env.reset(stand=True)
     obs = env.observation()
     check("env observation: 173 компонента", obs.shape == (OBS_DIM,) and OBS_DIM == 173)
     check("observation: локальная гравитация направлена вниз в стойке",
