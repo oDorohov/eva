@@ -315,48 +315,68 @@ class EvaBodyEnv:
         return min(margins)
 
     def support_state(self) -> dict:
-        """Measure actual floor contacts and static/dynamic balance.
+        """Measure contacts with horizontal static surfaces and dynamic balance.
 
         Contact points include feet, legs, hands, arms, pelvis, torso and
-        head. Dynamic balance uses the linear-inverted-pendulum capture
-        point, so horizontal COM velocity affects the support margin.
+        head. A world/static geom is treated as a support surface only when
+        its contact normal is mostly vertical. Dynamic balance uses the
+        linear-inverted-pendulum capture point, so horizontal COM velocity
+        affects the support margin. Current MJCF has one such surface (floor).
         """
-        points = []
+        points_3d = []
         categories = set()
         for i in range(self.data.ncon):
             contact = self.data.contact[i]
-            if contact.geom1 == self._floor_gid:
-                body_id = int(self.model.geom_bodyid[contact.geom2])
-            elif contact.geom2 == self._floor_gid:
-                body_id = int(self.model.geom_bodyid[contact.geom1])
+            g1_body = int(self.model.geom_bodyid[contact.geom1])
+            g2_body = int(self.model.geom_bodyid[contact.geom2])
+            if g1_body == 0 and g2_body != 0:
+                body_id = g2_body
+            elif g2_body == 0 and g1_body != 0:
+                body_id = g1_body
             else:
+                continue
+            # Ignore wall-like contacts: the current support polygon is
+            # projected into XY and is valid for horizontal support planes.
+            normal_z = abs(float(contact.frame[2]))
+            if normal_z < 0.7:
                 continue
             category = self._support_body_category(body_id)
             if category is not None:
-                points.append(np.asarray(contact.pos[:2], dtype=float).copy())
+                points_3d.append(np.asarray(contact.pos[:3], dtype=float).copy())
                 categories.add(category)
 
         com = np.asarray(self.data.subtree_com[0], dtype=float)
         jac = np.zeros((3, self.model.nv), dtype=float)
         mujoco.mj_jacSubtreeCom(self.model, self.data, jac, 0)
         com_velocity = jac @ np.asarray(self.data.qvel, dtype=float)
-        hull = self._convex_hull_2d(
-            np.asarray(points, dtype=float).reshape((-1, 2)))
+        if points_3d:
+            points_3d = np.asarray(points_3d, dtype=float)
+            # One support plane is assumed per frame. Median rejects a
+            # stray contact on a different level if extra static geometry
+            # is introduced later.
+            support_plane_z = float(np.median(points_3d[:, 2]))
+            same_plane = np.abs(points_3d[:, 2] - support_plane_z) <= 0.08
+            points_xy = points_3d[same_plane, :2]
+        else:
+            support_plane_z = 0.0
+            points_xy = np.empty((0, 2), dtype=float)
+        hull = self._convex_hull_2d(points_xy)
         com_xy = com[:2].copy()
-        height = max(float(com[2]), 0.05)
+        height = max(float(com[2] - support_plane_z), 0.05)
         capture_point = com_xy + com_velocity[:2] / np.sqrt(9.81 / height)
         support_margin = self._support_polygon_margin(com_xy, hull)
         dynamic_margin = self._support_polygon_margin(capture_point, hull)
         return {
-            "contact_count": len(points),
+            "contact_count": len(points_xy),
             "categories": tuple(sorted(categories)),
             "hull": hull,
+            "support_plane_z": support_plane_z,
             "com_xy": com_xy,
             "com_velocity_xy": com_velocity[:2].copy(),
             "capture_point": capture_point,
             "support_margin": float(support_margin),
             "dynamic_margin": float(dynamic_margin),
-            "supported": bool(len(points) > 0),
+            "supported": bool(len(points_xy) > 0),
         }
 
     def _root_pose(self):
