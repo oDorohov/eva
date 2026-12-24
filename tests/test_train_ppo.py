@@ -75,10 +75,30 @@ def test_gae_targets_keep_critic_returns_unnormalized():
     values = torch.tensor([[10.0], [20.0]])
     dones = torch.zeros_like(rewards)
     advantages, returns = gae_targets(
-        rewards, values, dones, gamma=1.0, lam=1.0)
-    assert torch.allclose(returns, torch.tensor([[3.0], [2.0]]))
+        rewards, values, dones, gamma=1.0, lam=1.0,
+        last_values=torch.tensor([30.0]))
+    assert torch.allclose(returns, torch.tensor([[33.0], [32.0]]))
     assert torch.allclose(advantages.mean(), torch.tensor(0.0), atol=1e-6)
-    assert torch.allclose(advantages.std(), torch.tensor(1.0), atol=1e-6)
+    assert torch.allclose(advantages.std(unbiased=False),
+                          torch.tensor(1.0), atol=1e-6)
+
+
+def test_gae_keeps_parallel_environments_independent_and_bootstraps():
+    # Две независимые среды: bootstrap второй среды не должен попадать
+    # в траекторию первой, а terminal первой маскирует её bootstrap.
+    rewards = torch.tensor([[1.0, 10.0], [2.0, 20.0]])
+    values = torch.zeros_like(rewards)
+    dones = torch.tensor([[0.0, 0.0], [1.0, 0.0]])
+    last_values = torch.tensor([100.0, 30.0])
+    adv = gae(rewards, values, dones, gamma=1.0, lam=1.0,
+              last_values=last_values)
+    expected = torch.tensor([[3.0, 60.0], [2.0, 50.0]])
+    assert torch.allclose(adv, expected)
+
+
+def test_actor_critic_respects_configured_initial_std():
+    policy = ActorCritic(init_log_std=float(np.log(0.12)))
+    assert np.isclose(float(policy.log_std.exp()), 0.12, atol=1e-6)
 
 
 def test_ppo():
@@ -137,7 +157,9 @@ def main():
     print("  [OK] bounded actions and corrected log-probability")
     print("2. PPO GAE targets")
     test_gae_targets_keep_critic_returns_unnormalized()
-    print("  [OK] Critic returns use raw GAE targets")
+    test_gae_keeps_parallel_environments_independent_and_bootstraps()
+    test_actor_critic_respects_configured_initial_std()
+    print("  [OK] per-environment GAE, bootstrap and configured std")
     print("3. PPO smoke")
     test_ppo()
     print(f"\nИТОГ: {len(OK)}/{len(OK) + len(BAD)} проверок пройдено")
