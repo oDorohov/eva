@@ -41,8 +41,12 @@ import torch  # noqa: E402
 
 from monitor.ctrl import CtrlChannel  # noqa: E402
 from sim.env import EvaBodyEnv  # noqa: E402
-from train.ppo import (ACT_DIM, OBS_DIM, ActorCritic, PPOCfg,  # noqa: E402
-                       action_to_targets, ppo_update)
+from train.ppo import (ACT_DIM, OBS_DIM, GOAL_DIM, HISTORY_LEN,
+                       HISTORY_FRAME_DIM, ARCHITECTURE_VERSION,
+                       ActorCritic, PPOCfg, action_to_targets,
+                       push_history, ppo_update)  # noqa: E402
+from train.goals import (sample_pose_goal, start_pose_episode,
+                         pose_step_reward)  # noqa: E402
 from train.pushes import PushDisturber  # noqa: E402
 from train.stages import (STAGE_NAMES, Curriculum,  # noqa: E402
                           episode_success, initial_pose, step_reward)
@@ -134,6 +138,16 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     stage_queues = [[] for _ in range(n_envs)]
     eps = [initial_pose(env_stages[j], e, pose_rng)
            for j, e in enumerate(envs)]
+    goals = []
+    goal_families = []
+    goal_eps = []
+    histories = [np.zeros((HISTORY_LEN, HISTORY_FRAME_DIM), dtype=np.float32)
+                 for _ in envs]
+    for e in envs:
+        g, family = sample_pose_goal(e, pose_rng, 0)
+        goals.append(g)
+        goal_families.append(family)
+        goal_eps.append(start_pose_episode(e, g, family))
     ep_t0 = [e.data.time for e in envs]
     was_fallen = [e.is_fallen() for e in envs]
     falls = [0] * n_envs
@@ -280,7 +294,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             o = env.observation()
             if policy_mode == "ppo":
                 with torch.no_grad():
-                    a, lp, v = policy.act(o)
+                    a, lp, v = policy.act(o, goals[j], histories[j])
                 tgt = action_to_targets(a, env.joint_lo, env.joint_hi)
             else:
                 if need_goal[j]:
@@ -297,20 +311,27 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
             _acc[2] += time.perf_counter() - _t3
             if disturbers is not None:
                 disturbers[j].maybe_push(env, env.data.time)
-            r = step_reward(env_stages[j], env, eps[j],
-                            pusher=disturbers[j] if disturbers else None)
+            if policy_mode == "ppo":
+                r, pose_info = pose_step_reward(env, goal_eps[j])
+            else:
+                r = step_reward(env_stages[j], env, eps[j],
+                                pusher=disturbers[j] if disturbers else None)
+                pose_info = {}
             ep_rew[j] += r
             fallen = env.is_fallen()
             if fallen and not was_fallen[j]:
                 falls[j] += 1
             was_fallen[j] = fallen
             t = env.data.time - ep_t0[j]
-            done = fallen or t >= EPISODE_MAX_S[
-                STAGE_NAMES[env_stages[j]]]
+            done = fallen or t >= (10.0 if policy_mode == "ppo"
+                                   else EPISODE_MAX_S[
+                                       STAGE_NAMES[env_stages[j]]])
             if policy_mode == "ppo":
                 buf[j].append(np.concatenate([
-                    o, a, np.array([lp, v, r, 1.0 if done else 0.0],
-                                   dtype=np.float32)]))
+                    o, goals[j], histories[j].reshape(-1), a,
+                    np.array([lp, v, r, 1.0 if done else 0.0],
+                             dtype=np.float32)]))
+                histories[j] = push_history(histories[j], o, a)
             pub_cnt[j] += 1
             if bus is not None and publish == (worker_id, j) \
                     and pub_cnt[j] % (FPS // PUBLISH_HZ) == 0:
@@ -318,7 +339,9 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                             time.monotonic(), r, env_stages[j], SRC_TRAIN,
                             ep_ids[j])
             if done:
-                succ = episode_success(env_stages[j], eps[j], t)
+                succ = (goal_eps[j].hold_s >= 0.5
+                        if policy_mode == "ppo"
+                        else episode_success(env_stages[j], eps[j], t))
                 if os.environ.get("EVA_WDBG"):
                     print(f" w{worker_id} env{j} EP done steps={steps_cnt[j]}",
                           flush=True)
@@ -329,6 +352,13 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                        "upright_total_s": round(eps[j].total_upright_time, 3),
                        "falls": falls[j],
                        "success": succ, "stage": env_stages[j]}
+                if policy_mode == "ppo":
+                    rec.update({
+                        "goal_family": goal_families[j],
+                        "pose_error": round(float(pose_info.get("pose_error", 0.0)), 4),
+                        "pose_potential": round(float(pose_info.get("pose_potential", 0.0)), 4),
+                        "goal_hold_s": round(float(goal_eps[j].hold_s), 3),
+                    })
                 if disturbers is not None and disturbers[j].n_pushes:
                     d = disturbers[j]
                     rec["pushes"] = d.n_pushes
@@ -348,6 +378,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 falls[j] = 0
                 ep_rew[j] = 0.0
                 need_goal[j] = True
+                if policy_mode == "ppo":
+                    goals[j], goal_families[j] = sample_pose_goal(
+                        env, pose_rng, ep_ids[j])
+                    goal_eps[j] = start_pose_episode(
+                        env, goals[j], goal_families[j])
+                    histories[j].fill(0.0)
                 ep_ids[j] += 1
             if len(buf[j]) >= ROLL_T and rollout_q is not None \
                     and policy_mode == "ppo":
@@ -361,7 +397,8 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 # V(s_T) сохраняется политикой, которая собрала этот
                 # чанк. На terminal transition bootstrap будет замаскирован
                 # done; на обычной границе он необходим для GAE.
-                last_value = policy.value_of(env.observation())
+                last_value = policy.value_of(
+                    env.observation(), goals[j], histories[j])
                 rollout_q.put((worker_id, j, policy_version, arr, last_value))
                 buf[j] = []
             # Синхронный on-policy barrier: после полного набора чанков
@@ -389,7 +426,9 @@ def save_ckpt(run_dir, update, episodes, seed, policy=None, stage=0):
     tmp = path + ".tmp"
     payload = {"update": update, "episodes": len(episodes), "seed": seed,
                "last_episode": episodes[-1] if episodes else None,
-               "stage": stage, "stage_names": STAGE_NAMES}
+               "stage": stage, "stage_names": STAGE_NAMES,
+               "architecture": ARCHITECTURE_VERSION if policy is not None
+               else "stub"}
     if policy is not None:
         payload["policy"] = {k: v.detach().cpu()
                              for k, v in policy.state_dict().items()}
@@ -458,6 +497,12 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
         # оптимизатор и curriculum стартуют свежими (награда та же).
         ck = torch.load(warm_start, map_location="cpu")
         if ck.get("policy") is not None:
+            if ck.get("architecture") != ARCHITECTURE_VERSION:
+                raise ValueError(
+                    "warm-start checkpoint architecture mismatch: "
+                    f"expected {ARCHITECTURE_VERSION}, "
+                    f"got {ck.get('architecture')!r}; old standing MLP "
+                    "checkpoints cannot initialize the goal-conditioned policy")
             policy.load_state_dict(
                 {k: torch.as_tensor(v) for k, v in ck["policy"].items()})
             log_rec({"type": "event", "ts": time.time(),
@@ -710,12 +755,20 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                         f"inconsistent rollout lengths per stream: {lengths}")
                 big = np.stack(stream_rows, axis=1)
                 obs_end = OBS_DIM
-                act_end = obs_end + ACT_DIM
+                goal_end = obs_end + GOAL_DIM
+                hist_end = goal_end + HISTORY_LEN * HISTORY_FRAME_DIM
+                act_end = hist_end + ACT_DIM
                 buf = {
                     "obs": torch.as_tensor(
                         big[:, :, :obs_end], device=device),
+                    "goal": torch.as_tensor(
+                        big[:, :, obs_end:goal_end], device=device),
+                    "history": torch.as_tensor(
+                        big[:, :, goal_end:hist_end].reshape(
+                            big.shape[0], big.shape[1], HISTORY_LEN,
+                            HISTORY_FRAME_DIM), device=device),
                     "acts": torch.as_tensor(
-                        big[:, :, obs_end:act_end], device=device),
+                        big[:, :, hist_end:act_end], device=device),
                     "logp": torch.as_tensor(big[:, :, act_end], device=device),
                     "value": torch.as_tensor(
                         big[:, :, act_end + 1], device=device),
