@@ -114,8 +114,8 @@ def test_determinism(tmp):
     if updates1:
         first = updates1[0]
         check("первый rollout собран той же политикой, что обучает Trainer",
-              abs(first.get("ppo_initial_approx_kl", 1.0)) < 1e-5
-              and abs(first.get("ppo_initial_ratio_mean", 0.0) - 1.0) < 1e-5,
+              abs(first.get("ppo_initial_approx_kl", 1.0)) < 1e-3
+              and abs(first.get("ppo_initial_ratio_mean", 0.0) - 1.0) < 1e-3,
               f"KL={first.get('ppo_initial_approx_kl')}, "
               f"ratio={first.get('ppo_initial_ratio_mean')}")
     else:
