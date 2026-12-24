@@ -112,6 +112,7 @@ class PoseEpisode:
     family: str
     previous_potential: float
     hold_s: float = 0.0
+    best_hold_s: float = 0.0
     best_potential: float = 0.0
     steps: int = 0
 
@@ -140,6 +141,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         reached = (joint_error < 0.09 and root_angle < 0.12
                    and height_error < 0.12 and contact_error < 0.15)
         episode.hold_s = episode.hold_s + dt if reached else 0.0
+        episode.best_hold_s = max(episode.best_hold_s, episode.hold_s)
     episode.previous_potential = potential
     episode.best_potential = max(episode.best_potential, potential)
     episode.steps += 1
@@ -149,6 +151,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         "pose_potential": potential,
         "contact_error": float(errors[3]),
         "hold_s": episode.hold_s,
-        "success": episode.hold_s >= 0.5,
+        "best_hold_s": episode.best_hold_s,
+        "success": episode.best_hold_s >= 0.5,
         "fallen": fallen,
     }
