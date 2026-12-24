@@ -42,13 +42,37 @@ def test_goal_success_requires_holding_pose_and_contacts():
     qadr = env.model.jnt_qposadr[root_id]
     goal[ROOT_QUAT] = env.data.qpos[qadr + 3:qadr + 7]
     goal[ROOT_HEIGHT] = env.pelvis_height()
-    goal[ROOT_WEIGHT] = 0.18
+    goal[ROOT_WEIGHT] = 0.75
     goal[CONTACT_TARGET] = (
         *env.feet_on_floor(), *env.hand_on_floor(),
         *env.leg_support_on_floor())
     episode = start_pose_episode(env, goal, "all")
+    total_reward = 0.0
     for _ in range(60):
-        _, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+        reward, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
+        total_reward += reward
     assert info["success"]
     assert info["hold_s"] >= 0.5
     assert info["pose_error"] < 1e-6
+    assert total_reward > 2.0  # explicit reward for a sustained valid pose
+    assert info["root_angle_error"] < 1e-6
+    assert info["root_height_error"] < 1e-6
+    assert info["contact_error"] < 1e-6
+
+
+def test_fall_is_a_terminal_negative_reward():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = 0.83
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (1, 1, 0, 0, 0, 0)
+    episode = start_pose_episode(env, goal, "fall-test")
+    env.data.qpos[2] = 0.1
+    mujoco.mj_forward(env.model, env.data)
+    reward, info = pose_step_reward(env, episode)
+    assert info["fallen"]
+    assert reward == -8.0
+    assert info["hold_s"] == 0.0
