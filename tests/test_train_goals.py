@@ -54,12 +54,14 @@ def test_goal_success_requires_holding_pose_and_contacts():
     goal[ROOT_QUAT] = env.data.qpos[qadr + 3:qadr + 7]
     goal[ROOT_HEIGHT] = env.pelvis_height()
     goal[ROOT_WEIGHT] = 0.75
-    goal[CONTACT_TARGET] = (
-        *env.feet_on_floor(), *env.hand_on_floor(),
-        *env.leg_support_on_floor())
+    # The reset pose starts 5 mm above the floor; allow physics to settle
+    # onto both feet before evaluating the held standing goal.
+    goal[CONTACT_TARGET] = (1, 1, 0, 0, 0, 0)
+    env.set_targets(np.zeros(len(JOINT_NAMES)))
     episode = start_pose_episode(env, goal, "all")
     total_reward = 0.0
     for _ in range(60):
+        env.step()
         reward, info = pose_step_reward(env, episode, dt=1.0 / 120.0)
         total_reward += reward
     assert info["success"]
@@ -130,7 +132,7 @@ def test_pose_match_without_observable_support_is_not_marked_stable():
     root_id = mujoco.mj_name2id(
         env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
     qadr = env.model.jnt_qposadr[root_id]
-    env.data.qpos[qadr:qadr + 3] = [0.0, 0.0, 0.12]
+    env.data.qpos[qadr:qadr + 3] = [0.0, 0.0, 0.30]
     env.data.qpos[qadr + 3:qadr + 7] = [0.70710678, 0.0, 0.70710678, 0.0]
     mujoco.mj_forward(env.model, env.data)
 
