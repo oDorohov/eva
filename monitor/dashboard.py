@@ -111,6 +111,12 @@ def build_snapshot(run_dir: str) -> dict:
             "policy_std": latest_update.get("ppo_policy_std"),
             "epochs_completed": latest_update.get("ppo_epochs_completed"),
             "early_stopped": latest_update.get("ppo_early_stopped"),
+            "gamma": latest_update.get("ppo_gamma"),
+            "lambda": latest_update.get("ppo_lambda"),
+            "learning_rate": latest_update.get("ppo_learning_rate"),
+            "clip": latest_update.get("ppo_clip"),
+            "target_kl": latest_update.get("ppo_target_kl"),
+            "epochs_max": latest_update.get("ppo_epochs_max"),
         },
         "recent_episode_summary": {
             "count": len(recent_eps),
