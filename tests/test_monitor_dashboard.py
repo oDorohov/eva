@@ -10,7 +10,7 @@ from multiprocessing import Queue
 
 sys.path.insert(0, r'C:\Users\User\Documents\Strata\Workspace\eva')
 from monitor.ctrl import CtrlChannel  # noqa: E402
-from monitor.dashboard import aggregate, serve  # noqa: E402
+from monitor.dashboard import aggregate, build_snapshot, serve  # noqa: E402
 
 OK, BAD = [], []
 
@@ -31,7 +31,11 @@ def main():
             f.write(json.dumps({"type": "episode", "worker": 0, "env": 0,
                                 "ep": i, "reward": -1.0 + i, "length": 1.0,
                                 "balance_s": 0.5 * i, "falls": i % 2,
-                                "success": i >= 3, "stage": 0, "ts": 2.0 + i}) + "\n")
+                                "success": i >= 3, "stage": 0, "ts": 2.0 + i,
+                                "root_angle_error_mean": 0.1,
+                                "root_height_error_mean": 0.2,
+                                "contact_error_mean": 0.0,
+                                "upright_total_s": None}) + "\n")
         f.write(json.dumps({"type": "update", "ts": 3.0, "update": 1,
                             "reward_mean20": -0.6, "success_rate20": 0.4,
                             "balance_mean20": 0.6, "falls_sum20": 2,
@@ -45,6 +49,14 @@ def main():
           and len(agg["events"]) == 1 and agg["ckpts"] == ["ckpt_5.pt"],
           str({k: len(v) if isinstance(v, list) else v
                for k, v in agg.items() if k != "run"}))
+    snapshot = build_snapshot(tmp)
+    check("snapshot: task-relative stability metrics present",
+          snapshot["recent_episode_summary"]["root_angle_error_mean"] == 0.1
+          and snapshot["recent_episode_summary"]["root_height_error_mean"] == 0.2
+          and snapshot["recent_episode_summary"]["contact_error_mean"] == 0.0,
+          str(snapshot["recent_episode_summary"]))
+    check("snapshot: invalid upright metric is not reported",
+          "upright_total_s_max" not in snapshot["recent_episode_summary"])
     print("2. HTTP-сервер")
     q = CtrlChannel.create()
     srv = serve(tmp, q, 8799)
