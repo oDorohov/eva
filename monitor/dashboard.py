@@ -105,7 +105,8 @@ def build_snapshot(run_dir: str) -> dict:
             "success_rate20": latest_update.get("success_rate20"),
             "falls_sum20": latest_update.get("falls_sum20"),
             "updates_per_s": latest_update.get("updates_per_s"),
-            "approx_kl": latest_update.get("ppo_approx_kl"),
+            "policy_kl": latest_update.get("ppo_approx_kl"),
+            "approx_kl": latest_update.get("ppo_approx_kl"),  # legacy alias
             "clip_fraction": latest_update.get("ppo_clip_fraction"),
             "policy_std": latest_update.get("ppo_policy_std"),
             "epochs_completed": latest_update.get("ppo_epochs_completed"),
@@ -151,7 +152,8 @@ def build_snapshot(run_dir: str) -> dict:
                 "goal_hold_s": "higher_is_better",
                 "success_rate": "higher_is_better",
                 "falls_rate": "lower_is_better",
-                "approx_kl": "diagnostic",
+                "policy_kl": "diagnostic_exact_gaussian_kl",
+                "approx_kl": "legacy_alias_of_policy_kl",
                 "clip_fraction": "diagnostic",
             },
         },
@@ -196,7 +198,7 @@ PAGE = """<!doctype html>
   <div class="card"><h3>Ошибка ориентации/высоты корня — ↓ меньше лучше</h3><canvas id="c11"></canvas></div>
   <div class="card"><h3>Ошибка контактов/опоры — ↓ меньше лучше</h3><canvas id="c12"></canvas></div>
   <div class="card"><h3>Доля эпизодов с падением — ↓ меньше лучше</h3><canvas id="c7"></canvas></div>
-  <div class="card"><h3>PPO: KL и clip fraction — диагностические метрики</h3><canvas id="c8"></canvas></div>
+  <div class="card"><h3>PPO: точный KL политики и clip fraction — диагностика</h3><canvas id="c8"></canvas></div>
   <div class="card"><h3>Семейства целевых поз (последние 200) — распределение, не оценка качества</h3><canvas id="c9"></canvas></div>
   <div class="card"><h3>PPO: clip fraction — диагностическая метрика</h3><canvas id="c10"></canvas></div>
   <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
