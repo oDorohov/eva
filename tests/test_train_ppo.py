@@ -165,7 +165,7 @@ def test_goal_history_ppo_update_is_finite():
     torch.manual_seed(102)
     policy = ActorCritic()
     cfg = PPOCfg()
-    opt = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
+    opt = make_ppo_optimizer(policy, cfg)
     T, B = 8, 2
     obs = torch.randn(T, B, OBS_DIM)
     goal = torch.randn(T, B, GOAL_DIM)
@@ -194,7 +194,7 @@ def test_ppo():
     torch.manual_seed(0)
     policy = ActorCritic()
     cfg = PPOCfg()
-    opt = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
+    opt = make_ppo_optimizer(policy, cfg)
     env = EvaBodyEnv()
     buf = collect(policy, env, 200)
     env.reset(stand=True)
