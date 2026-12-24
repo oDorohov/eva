@@ -45,6 +45,9 @@ FOOT_SLIDE_PEN = 0.01      # за (м/с) скольжения подошвы
 ANKLE_DEV_MAX = 10.0       # град: допустимое отклонение лодыжны от 0
 ANKLE_PEN = 0.02           # за градус превышения
 JERK_PEN = 0.02            # за среднюю модульную скорость суставов
+QUALITY_TILT_RANGE = 45.0  # град: плавная оценка наклона, не бинарные 15°
+QUALITY_HEIGHT_TOL = 0.20  # м: плавная оценка высоты вокруг 0.83 м
+RECOVERY_POTENTIAL_SCALE = 12.0  # signed potential-difference shaping
 _ANKLE_IDX = [JOINT_NAMES.index("ankle_r"), JOINT_NAMES.index("ankle_l")]
 
 # --- отклонения начальной позы (docs/09 § 4, решение 23.12) ---------------
@@ -82,6 +85,44 @@ class EpisodeState:
     total_upright_time: float = 0.0 # суммарное время стояния за эпизод
     start_x: float = 0.0
     start_height: float = 0.0
+    prev_potential: float | None = None  # качество позы на предыдущем шаге
+
+
+def _quality_components(env) -> tuple[float, float, float, float]:
+    """Нормированные качества наклона, высоты, контакта и положения стоп.
+
+    Все компоненты лежат в [0, 1]. Оценка плавная: потеря строгого
+    критерия standing не обнуляет весь полезный сигнал.
+    """
+    tilt = max(env.trunk_tilt_deg(), env.pelvis_tilt_deg())
+    tilt_q = float(np.clip(1.0 - tilt / QUALITY_TILT_RANGE, 0.0, 1.0))
+    height_q = float(np.clip(
+        1.0 - abs(env.pelvis_height() - 0.83) / QUALITY_HEIGHT_TOL,
+        0.0, 1.0))
+    contacts = env.feet_on_floor()
+    contact_q = 0.5 * (float(contacts[0]) + float(contacts[1]))
+    px, py = float(env.data.qpos[0]), float(env.data.qpos[1])
+    under = []
+    for on, side in zip(contacts, ("r", "l")):
+        if on:
+            fx, fy = env.foot_xy(side)
+            under.append(float(np.hypot(fx - px, fy - py) < FOOT_DIST_MAX))
+        else:
+            under.append(0.0)
+    under_q = 0.5 * sum(under)
+    return tilt_q, height_q, contact_q, under_q
+
+
+def _posture_potential(env) -> float:
+    """Ограниченный potential для signed shaping восстановления.
+
+    Разность потенциалов награждает улучшение и симметрично штрафует
+    ухудшение: возвратно-поступательное раскачивание не даёт бесплатный
+    бесконечный бонус.
+    """
+    tilt_q, height_q, contact_q, under_q = _quality_components(env)
+    return (0.40 * tilt_q + 0.25 * height_q
+            + 0.20 * contact_q + 0.15 * under_q)
 
 
 def _is_standing(env) -> bool:
@@ -123,12 +164,12 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS,
         ep.upright_time = 0.0
     r = 0.0
     tilt = max(env.trunk_tilt_deg(), env.pelvis_tilt_deg())
-    if standing:
-        # Базовый бонус качественного стояния (вертикаль + высота таза +
-        # обе стопы): исключает «дрожать и выживать» и «уползти в сидение».
-        r += 1.0
-        r += 0.5 * max(0.0, 1.0 - tilt / UPRIGHT_TILT)
     if not fallen:
+        # Градуированная базовая оценка: наклон и высота продолжают
+        # приносить частичный сигнал за пределами строгой зоны standing.
+        tilt_q, height_q, _, _ = _quality_components(env)
+        r += tilt_q * height_q
+        r += 0.5 * tilt_q
         # Устойчивость стоп поощряется и когда тело ещё не полностью
         # вертикально: восстановление после отклонения — тоже прогресс.
         r_on, l_on = env.feet_on_floor()
@@ -150,6 +191,16 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS,
     r -= JERK_PEN * float(np.mean(np.abs(env.joint_velocities())))
     if fallen and not ep.fallen_prev:
         r += FALL_PENALTY
+    # Signed potential difference: улучшение позы вознаграждается,
+    # ухудшение получает симметричный сигнал. На терминальном падении
+    # potential сбрасывается без дополнительного shaping-штрафа.
+    if fallen:
+        ep.prev_potential = 0.0
+    else:
+        potential = _posture_potential(env)
+        if ep.prev_potential is not None:
+            r += RECOVERY_POTENTIAL_SCALE * (potential - ep.prev_potential)
+        ep.prev_potential = potential
     # --- толчки: награда за активное восстановление (эксперимент 23.12) --
     # Пассивное «выжила после толчка» бонусов не получает: прогресс-бонус
     # требует падения наклона ниже tilt_at_push, событийный — возврата
@@ -276,4 +327,5 @@ def initial_pose(stage: int, env, rng=None) -> EpisodeState:
     ep.start_x = ep.x_prev
     ep.start_height = ep.height_prev
     ep.fallen_prev = env.is_fallen()
+    ep.prev_potential = None if ep.fallen_prev else _posture_potential(env)
     return ep
