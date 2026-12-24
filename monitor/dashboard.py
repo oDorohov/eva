@@ -240,6 +240,9 @@ PAGE = """<!doctype html>
  canvas{width:100%;height:150px}
  #log{grid-column:1/3;max-height:160px;overflow:auto;font:12px monospace;color:#9fb3c8}
  #ck{grid-column:1/3}
+ #dictcard{grid-column:1/3}
+ #dict{font:12px/1.55 system-ui;color:#9fb3c8;columns:2;column-gap:22px}
+ #dict b{color:#d5dbe1}
 </style></head><body>
 <header>
   <b>EVA monitoring</b><span id="runinfo">—</span>
@@ -272,6 +275,24 @@ PAGE = """<!doctype html>
   <div class="card"><h3>PPO: clip fraction — диагностическая метрика</h3><canvas id="c10"></canvas></div>
   <div class="card" id="ck"><h3>Checkpoint'ы</h3><span id="cklist">—</span></div>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
+  <div class="card" id="dictcard"><h3>Словарь метрик — на что смотреть</h3>
+   <div id="dict">
+    <b>balance_fraction</b> — доля шагов эпизода в устойчивом состоянии: опора подтверждена контактами, capture point внутри опорной области, корпус вертикально, высота под держанием. Главный признак «она не падает»: <b>↑ больше лучше</b>.<br>
+    <b>balance_best_s / balance_total_s</b> — лучшая непрерывная / суммарная секунды равновесия за эпизод. <b>↑</b>.<br>
+    <b>goal_hold_s</b> — секунды удержания ПОЛНОЙ целевой позы (все 65 суставов в допуске + вертикаль + высота + контакты). success = непрерывно ≥ 0.5 с.<br>
+    <b>stable_milestones</b> — сколько раз засчитано удержание ≥ 2 с непрерывной стабильности (рычаг hold_stable: +0.8/с + веха +1.0). Появление ненулевого значения = она начала удерживать, а не просто вставать.<br>
+    <b>hold_stable_reward_mean</b> — средняя награда за просто удержание за эпизод. <b>↑</b>.<br>
+    <b>stood_up</b> — был ли подъём после падения (рычаг stand_up +1.5). Навык «упала → встала».<br>
+    <b>fall_state_reward_mean</b> — штраф за лежание (−0.5 за каждые 0.1 с в состоянии падения). Менее отрицательный = она меньше лежит.<br>
+    <b>falls</b> — терминальные падения за эпизод (−8 каждое после grace-окна 0.4 с). <b>↓ меньше лучше</b>.<br>
+    <b>pose_error_mean / pose_potential_mean</b> — ошибка / близость (0–1) к целевой позе. Potential <b>↑</b>, error <b>↓</b>.<br>
+    <b>dynamic_margin_mean_m</b> — запас capture point до края опорной области; ≥ 0 = точка внутри опоры, &lt; −0.08 = зона падения.<br>
+    <b>recovery_attempts / recovery_successes</b> — попытки и удачные выходы из зоны падения.<br>
+    <b>policy_std / entropy (в update)</b> — исследование политики. Слишком низкая = залипание в одной схеме.<br>
+    <b>policy_kl / clip_fraction</b> — диагностика PPO: скорость изменения политики; аномальные значения = обучение нестабильно.<br>
+    <b>Общий прогресс</b> — взвешенный композит тренда (равновесие 25%, поза 25%, удержание 15%, успех 20%, отсутствие падений 15%). Это ориентир, не цель обучения.
+   </div>
+  </div>
 </main>
 <script>
 async function copySnapshot(){
