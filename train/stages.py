@@ -88,29 +88,18 @@ class EpisodeState:
     prev_potential: float | None = None  # качество позы на предыдущем шаге
 
 
-def _quality_components(env) -> tuple[float, float, float, float]:
-    """Нормированные качества наклона, высоты, контакта и положения стоп.
+def _quality_components(env) -> tuple[float, float]:
+    """Нормированные качества наклона и высоты, каждое в [0, 1].
 
-    Все компоненты лежат в [0, 1]. Оценка плавная: потеря строгого
-    критерия standing не обнуляет весь полезный сигнал.
+    Оценка плавная: потеря строгого критерия standing не обнуляет весь
+    полезный сигнал.
     """
     tilt = max(env.trunk_tilt_deg(), env.pelvis_tilt_deg())
     tilt_q = float(np.clip(1.0 - tilt / QUALITY_TILT_RANGE, 0.0, 1.0))
     height_q = float(np.clip(
         1.0 - abs(env.pelvis_height() - 0.83) / QUALITY_HEIGHT_TOL,
         0.0, 1.0))
-    contacts = env.feet_on_floor()
-    contact_q = 0.5 * (float(contacts[0]) + float(contacts[1]))
-    px, py = float(env.data.qpos[0]), float(env.data.qpos[1])
-    under = []
-    for on, side in zip(contacts, ("r", "l")):
-        if on:
-            fx, fy = env.foot_xy(side)
-            under.append(float(np.hypot(fx - px, fy - py) < FOOT_DIST_MAX))
-        else:
-            under.append(0.0)
-    under_q = 0.5 * sum(under)
-    return tilt_q, height_q, contact_q, under_q
+    return tilt_q, height_q
 
 
 def _posture_potential(env) -> float:
@@ -120,7 +109,7 @@ def _posture_potential(env) -> float:
     ухудшение: возвратно-поступательное раскачивание не даёт бесплатный
     бесконечный бонус.
     """
-    tilt_q, height_q, _, _ = _quality_components(env)
+    tilt_q, height_q = _quality_components(env)
     # Не включаем контакт стоп в potential: краткий отрыв стопы может
     # быть необходимым шагом для спасения равновесия и не должен
     # получать отдельный recovery-штраф. Контакты остаются в base reward.
@@ -169,7 +158,7 @@ def step_reward(stage: int, env, ep: EpisodeState, dt: float = 1.0 / FPS,
     if not fallen:
         # Градуированная базовая оценка: наклон и высота продолжают
         # приносить частичный сигнал за пределами строгой зоны standing.
-        tilt_q, height_q, _, _ = _quality_components(env)
+        tilt_q, height_q = _quality_components(env)
         r += tilt_q * height_q
         r += 0.5 * tilt_q
         # Устойчивость стоп поощряется и когда тело ещё не полностью
