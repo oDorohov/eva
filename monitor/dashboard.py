@@ -305,17 +305,17 @@ PAGE = """<!doctype html>
 </header>
 <main>
   <div class="sect">Главное — учится ли она не падать</div>
-  <div class="card"><h3>Доля времени в устойчивом состоянии (balance_fraction) — ↑</h3>
+  <div class="card"><h3>Доля времени в устойчивом состоянии (balance_fraction, rolling 20) — ↑</h3>
    <div class="desc">Доля шагов эпизода, когда тело устойчиво: опора подтверждена контактами, capture point внутри опорной области, корпус вертикально, высота под держанием. Главный признак «она не падает» — должен расти.</div>
    <canvas id="c14"></canvas></div>
-  <div class="card"><h3>Лучшее непрерывное равновесие, сек (balance_best_s) — ↑</h3>
+  <div class="card"><h3>Лучшее непрерывное равновесие, сек (balance_best_s, rolling 20) — ↑</h3>
    <div class="desc">Самая длинная непрерывная серия устойчивого стояния за эпизод. Растёт — она учится стоять дольше без падения.</div>
    <canvas id="c13"></canvas></div>
-  <div class="card"><h3>Доля эпизодов с падением — ↓</h3>
+  <div class="card"><h3>Доля эпизодов с падением (rolling 20) — ↓</h3>
    <div class="desc">Доля эпизодов с терминальным падением (−8 после окна восстановления 0.4 с). Должна снижаться.</div>
    <canvas id="c7"></canvas></div>
   <div class="card" id="progresscard"><h3>Очки — заработано наградой</h3>
-   <div class="desc">Сколько очков она реально набрала: сумма наград за все эпизоды прогона — прогресс к цели, равновесие, удержание, вехи — минус штрафы за лежание и падения. Число может быть отрицательным — это нормально, пока каждый эпизод для неё в минусе (падения и лежание дороже, чем заработок). Цвет показывает не знак числа, а ТРЕНД: 🟢 она начинает зарабатывать за эпизод больше, чем раньше; 🔴 меньше.</div>
+   <div class="desc">Сколько очков она реально набрала: сумма наград за все эпизоды прогона — прогресс к цели, равновесие, удержание, вехи — минус штрафы за лежание и падения. Число может быть отрицательным — это нормально, пока каждый эпизод для неё в минусе (падения и лежание дороже, чем заработок). График ниже — доход за эпизод (rolling 20): его рост к нулю и выше и есть цель. Цвет показывает не знак числа, а ТРЕНД: 🟢 она начинает зарабатывать за эпизод больше, чем раньше; 🔴 меньше.</div>
    <div id="progressstatus" style="font-size:22px;color:#7fd1ae;font-weight:700;margin:4px 0">—</div>
    <div id="progresscomponents" class="desc">—</div>
    <canvas id="c15"></canvas></div>
@@ -421,7 +421,7 @@ async function cmd(c){
 }
 function draw(cv,vals,color,fill,min=0,max=1){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
  c.clearRect(0,0,W,H);c.strokeStyle='#2a3138';c.strokeRect(.5,.5,W-1,H-1);
- for(let k=0;k<=4;k++){const y=H-8-k*(H-18)/4;c.beginPath();c.moveTo(30,y);c.lineTo(W-4,y);c.stroke();c.fillStyle='#8fa1b3';c.fillText((min+(max-min)*k/4).toFixed(2),2,y+3);}
+ for(let k=0;k<=4;k++){const y=H-8-k*(H-18)/4;c.beginPath();c.moveTo(30,y);c.lineTo(W-4,y);c.stroke();c.fillStyle='#8fa1b3';const v=min+(max-min)*k/4;c.fillText((max-min)>50?Math.round(v).toLocaleString("ru-RU"):v.toFixed(2),2,y+3);}
  if(!vals.length)return;c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
  vals.forEach((v,i)=>{const x=30+(vals.length<=1?0:i/(vals.length-1)*(W-36));const y=H-8-(Math.max(min,Math.min(max,v))-min)/(max-min||1)*(H-18);
    i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();
@@ -435,11 +435,12 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
    `run ${d.run.run_dir||''} workers=${d.run.workers??'?'} envs=${d.run.envs??'?'} seed=${d.run.seed??'?'}`;
  const eps=d.episodes;const n=20;
  const roll=(f)=>{const out=[];for(let i=0;i<eps.length;i++){const s=eps.slice(Math.max(0,i-n+1),i+1);out.push(s.reduce((a,e)=>a+f(e),0)/s.length);}return out;};
+  const rollAvg=(vals,w=20)=>{const out=[];let s=0;for(let i=0;i<vals.length;i++){s+=vals[i];if(i>=w)s-=vals[i-w];out.push(s/Math.min(i+1,w));}return out;};
  draw(document.getElementById('c1'),roll(e=>e.reward),'#7fd1ae',false,-100,300);
  draw(document.getElementById('c2'),roll(e=>e.success?1:0),'#7fa8d1',false,0,1);
  draw(document.getElementById('c3'),eps.map(e=>e.goal_hold_s??0),'#d1c07f',false,0,2);
- draw(document.getElementById('c13'),eps.map(e=>e.balance_best_s??e.balance_s??0),'#7fd1ae',false,0,5);
- draw(document.getElementById('c14'),eps.map(e=>e.balance_fraction??0),'#7fa8d1',false,0,1);
+ draw(document.getElementById('c13'),rollAvg(eps.map(e=>e.balance_best_s??e.balance_s??0)),'#7fd1ae',false,0,5);
+ draw(document.getElementById('c14'),rollAvg(eps.map(e=>e.balance_fraction??0)),'#7fa8d1',false,0,1);
  bars(document.getElementById('c4'),d.updates.slice(-40).map(u=>u.falls_sum20));
  draw(document.getElementById('c5'),eps.map(e=>e.pose_potential_mean??e.pose_potential??e.pose_potential_final??0),'#7fd1ae',false,0,1);
  draw(document.getElementById('c6'),eps.map(e=>e.pose_error_mean??e.pose_error??e.pose_error_final??0),'#d18c7f',false,0,2);
@@ -455,9 +456,9 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  const labels={improving:"🟢 очки растут — она учится",declining:"🔴 очки падают — закрепляет плохое",plateau:"🟡 плато по очкам",collecting_data:"Сбор данных",insufficient_history:"Недостаточно истории"};
  document.getElementById("progressstatus").textContent=(p.total_points==null?"—":Number(p.total_points).toLocaleString("ru-RU"))+" очков";
   document.getElementById("progresscomponents").textContent=(labels[p.status]||p.status)+(p.recent20_mean==null?"":" · последние 20 эпизодов: в среднем "+p.recent20_mean+" очк./эпизод · предыдущие 40: "+(p.prev_window_mean==null?"—":p.prev_window_mean)+" очк./эпизод");
- const ps=p.series||[];
-  if(ps.length){const mn=Math.min(...ps),mx=Math.max(...ps);
-   draw(document.getElementById("c15"),ps,"#7fd1ae",false,mn===mx?mn-1:mn,mx===mn?mx+1:mx);}
+ const inc=rollAvg(eps.map(e=>e.reward??0));
+ {const mn=Math.min(0,...inc),mx=Math.max(0,...inc);
+  draw(document.getElementById("c15"),inc,"#7fd1ae",false,mn===mx?mn-1:mn,mx===mn?mx+1:mx);}
  const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
  bars(document.getElementById('c9'),Object.values(fam),Object.keys(fam));
  document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
