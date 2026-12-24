@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import mujoco
 import numpy as np
 
 from sim.env import JOINT_NAMES
@@ -75,7 +76,7 @@ def _goal_errors(env, goal: np.ndarray) -> tuple[float, float, float]:
     denom = max(float(mask.sum()), 1.0)
     joint_error = float((np.abs(actual - target) * mask).sum() / denom)
 
-    root_id = env.model.joint("root").id
+    root_id = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_JOINT, "root")
     qadr = env.model.jnt_qposadr[root_id]
     q = np.asarray(env.data.qpos[qadr + 3:qadr + 7], dtype=float)
     q /= max(float(np.linalg.norm(q)), 1e-8)
