@@ -187,6 +187,14 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     ep_ids = [0] * n_envs
     buf = [[] for _ in range(n_envs)]
     ep_rew = [0.0] * n_envs
+    # Episode-level pose telemetry: aggregate every physics step, not just
+    # the final frame (which is often the frame immediately before a fall).
+    pose_err_sum = [0.0] * n_envs
+    pose_err_min = [float("inf")] * n_envs
+    pose_pot_sum = [0.0] * n_envs
+    pose_pot_max = [0.0] * n_envs
+    contact_err_sum = [0.0] * n_envs
+    pose_samples = [0] * n_envs
     need_goal = [True] * n_envs
     steps_cnt = [0] * n_envs
     pending_weights = []
@@ -321,6 +329,16 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                                 pusher=disturbers[j] if disturbers else None)
                 pose_info = {}
             ep_rew[j] += r
+            if policy_mode == "ppo":
+                pe = float(pose_info["pose_error"])
+                pp = float(pose_info["pose_potential"])
+                ce = float(pose_info["contact_error"])
+                pose_err_sum[j] += pe
+                pose_err_min[j] = min(pose_err_min[j], pe)
+                pose_pot_sum[j] += pp
+                pose_pot_max[j] = max(pose_pot_max[j], pp)
+                contact_err_sum[j] += ce
+                pose_samples[j] += 1
             fallen = env.is_fallen()
             if fallen and not was_fallen[j]:
                 falls[j] += 1
@@ -360,8 +378,14 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 if policy_mode == "ppo":
                     rec.update({
                         "goal_family": goal_families[j],
-                        "pose_error": round(float(pose_info.get("pose_error", 0.0)), 4),
-                        "pose_potential": round(float(pose_info.get("pose_potential", 0.0)), 4),
+                        "pose_error_final": round(float(pose_info.get("pose_error", 0.0)), 4),
+                        "pose_error_mean": round(pose_err_sum[j] / max(1, pose_samples[j]), 4),
+                        "pose_error_min": round(pose_err_min[j], 4) if pose_samples[j] else None,
+                        "pose_potential_final": round(float(pose_info.get("pose_potential", 0.0)), 4),
+                        "pose_potential_mean": round(pose_pot_sum[j] / max(1, pose_samples[j]), 4),
+                        "pose_potential_max": round(pose_pot_max[j], 4),
+                        "contact_error_mean": round(contact_err_sum[j] / max(1, pose_samples[j]), 4),
+                        "pose_samples": pose_samples[j],
                         "goal_hold_s": round(float(goal_eps[j].best_hold_s), 3),
                         "goal_current_hold_s": round(float(goal_eps[j].hold_s), 3),
                     })
@@ -383,6 +407,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 was_fallen[j] = env.is_fallen()
                 falls[j] = 0
                 ep_rew[j] = 0.0
+                pose_err_sum[j] = 0.0
+                pose_err_min[j] = float("inf")
+                pose_pot_sum[j] = 0.0
+                pose_pot_max[j] = 0.0
+                contact_err_sum[j] = 0.0
+                pose_samples[j] = 0
                 need_goal[j] = True
                 if policy_mode == "ppo":
                     goals[j], goal_families[j] = sample_pose_goal(
