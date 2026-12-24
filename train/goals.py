@@ -53,6 +53,19 @@ NEAR_FALL_RATE = 0.3          # m/s margin speed for full worse/better
 # physically invalid states (pelvis through the floor) stay immediate.
 GRACE_PERIOD_S = 0.4          # recovery window after the first fall crossing
 FALL_PENALTY = -8.0           # terminal cost, applied once on an unrecovered fall
+# --- fallen-state cost -------------------------------------------------------
+# Time cost of *being down*, charged while the body is actually fallen (any
+# moment inside the grace window): FALL_STATE_TICK_PENALTY for every
+# FALL_STATE_TICK_S of the fallen state, applied continuously as a rate.
+# The near-fall term only sees the danger *zone* around the support region;
+# this sees the fallen *state* itself, so lying on the floor is expensive
+# even when the capture point never re-enters the danger margin, and every
+# 0.1 s spent down pushes the policy toward the fastest possible recovery.
+# At -0.5 per 0.1 s a full 0.4 s grace window costs -2.0 on top of the
+# terminal -8, while a quick 0.2 s recovery costs only -1.0: the slower the
+# body stays down, the more the fall costs.
+FALL_STATE_TICK_S = 0.1        # charging interval of the fallen state
+FALL_STATE_TICK_PENALTY = -0.5  # charged per 0.1 s spent fallen
 # --- stand-up reward --------------------------------------------------------
 # One-time bonus for *completing* a recovery: the body was fallen (pelvis
 # below the fall threshold or strongly tilted) and is now fully upright at
@@ -318,6 +331,7 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
     # trainer can aggregate them per episode and per update window.
     components = {"progress": 0.0, "alive": 0.0, "stability": 0.0,
                   "balance": 0.0, "inside_bonus": 0.0, "near_fall": 0.0,
+                  "fall_state": 0.0,
                   "stand_up": 0.0, "hold_stable": 0.0,
                   "hold": 0.0, "damping": 0.0, "success": 0.0, "fall": 0.0}
     # The margin used by the balance terms is always finite: support_state()
@@ -430,6 +444,14 @@ def pose_step_reward(env, episode: PoseEpisode, dt: float = 1.0 / 120.0):
         if near_fall_active:
             episode.near_fall_seen = True
             episode.near_fall_steps += 1
+        # Fallen-state cost: charge the per-tick penalty for every moment
+        # the body is actually fallen (inside the grace window). Applied
+        # continuously as a rate, so the total equals
+        # FALL_STATE_TICK_PENALTY per FALL_STATE_TICK_S of fallen time.
+        if fallen:
+            components["fall_state"] = (
+                FALL_STATE_TICK_PENALTY * (dt / FALL_STATE_TICK_S))
+            reward += components["fall_state"]
         # Stand-up reward: pay the one-time bonus for completing a recovery
         # to full upright standing. See STAND_UP_BONUS above.
         if stand_up:

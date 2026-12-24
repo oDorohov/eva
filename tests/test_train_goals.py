@@ -9,8 +9,8 @@ import numpy as np
 from sim.env import EvaBodyEnv, JOINT_NAMES
 from train.ppo import GOAL_DIM, action_to_targets
 from train.goals import (
-    CONTACT_TARGET, FALL_PENALTY, GRACE_PERIOD_S,
-    HOLD_STABLE_WEIGHT, JOINT_MASK, JOINT_TARGET,
+    CONTACT_TARGET, FALL_PENALTY, FALL_STATE_TICK_PENALTY, FALL_STATE_TICK_S,
+    GRACE_PERIOD_S, HOLD_STABLE_WEIGHT, JOINT_MASK, JOINT_TARGET,
     ROOT_HEIGHT, ROOT_QUAT, ROOT_WEIGHT, STAND_UP_BONUS,
     STABLE_MILESTONE_BONUS, STABLE_MILESTONE_S,
     _angles_to_normalized, _goal_errors,
@@ -230,6 +230,60 @@ def test_fall_is_a_terminal_negative_reward():
             terminal = True
             break
     assert terminal
+
+
+def test_fallen_state_charges_a_penalty_per_tick():
+    env = EvaBodyEnv()
+    env.reset(stand=True)
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = 0.83
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (1, 1, 0, 0, 0, 0)
+    episode = start_pose_episode(env, goal, "fall-state-test")
+
+    # Tip the body down: it is now fallen inside the grace window. The same
+    # setup as the terminal-fall test, where the body stays down for the
+    # whole window.
+    env.data.qpos[2] = 0.1
+    mujoco.mj_forward(env.model, env.data)
+
+    dt = 1.0 / 120.0
+    rate = FALL_STATE_TICK_PENALTY / FALL_STATE_TICK_S
+    fall_state_sum = 0.0
+    fallen_steps = 0
+    # The passive body may pop back up after being tipped (the rest-state
+    # legs extend), so the loop watches whatever fallen steps the physics
+    # produces and checks the charge on each of them: fallen steps pay the
+    # per-tick rate, every other step pays nothing.
+    for _ in range(120):
+        env.step()
+        _, info = pose_step_reward(env, episode, dt=dt)
+        comp = info["reward_components"]["fall_state"]
+        if info["fallen"] and not info["fallen_terminal"]:
+            fallen_steps += 1
+            fall_state_sum += comp
+            assert abs(comp - rate * dt) < 1e-12
+        else:
+            assert comp == 0.0
+
+    assert fallen_steps >= 2
+    expected = rate * dt * fallen_steps
+    assert abs(fall_state_sum - expected) < 1e-9
+    # The charge is strictly negative and proportional to fallen time.
+    assert fall_state_sum < 0.0
+    assert abs(fall_state_sum
+               - FALL_STATE_TICK_PENALTY * (fallen_steps * dt
+                                            / FALL_STATE_TICK_S)) < 1e-9
+
+    # Once the body is back up, the charge stops.
+    env.data.qpos[2] = 0.83
+    mujoco.mj_forward(env.model, env.data)
+    env.step()
+    _, info = pose_step_reward(env, episode, dt=dt)
+    if not info["fallen"]:
+        assert info["reward_components"]["fall_state"] == 0.0
 
 
 def test_grace_recovery_cancels_terminal_fall():

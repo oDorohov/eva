@@ -212,6 +212,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     stability_rew_sum = [0.0] * n_envs
     balance_rew_sum = [0.0] * n_envs
     near_fall_rew_sum = [0.0] * n_envs
+    fall_state_sum = [0.0] * n_envs
     stand_up_sum = [0.0] * n_envs
     hold_stable_sum = [0.0] * n_envs
     cp_error_sum = [0.0] * n_envs
@@ -385,6 +386,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 balance_rew_sum[j] += float(comps.get("balance", 0.0)
                                             + comps.get("inside_bonus", 0.0))
                 near_fall_rew_sum[j] += float(comps.get("near_fall", 0.0))
+                fall_state_sum[j] += float(comps.get("fall_state", 0.0))
                 stand_up_sum[j] += float(comps.get("stand_up", 0.0))
                 hold_stable_sum[j] += float(comps.get("hold_stable", 0.0))
                 cp_error_sum[j] += float(
@@ -477,6 +479,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                         "stability_reward_mean": round(stability_rew_sum[j] / max(1, pose_samples[j]), 4),
                         "balance_reward_mean": round(balance_rew_sum[j] / max(1, pose_samples[j]), 4),
                         "near_fall_reward_mean": round(near_fall_rew_sum[j] / max(1, pose_samples[j]), 4),
+                        "fall_state_reward_mean": round(fall_state_sum[j] / max(1, pose_samples[j]), 4),
                         "stand_up_reward_mean": round(stand_up_sum[j] / max(1, pose_samples[j]), 4),
                         "stood_up": bool(stand_up_sum[j] > 0.0),
                         "hold_stable_reward_mean": round(hold_stable_sum[j] / max(1, pose_samples[j]), 4),
@@ -528,6 +531,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 stability_rew_sum[j] = 0.0
                 balance_rew_sum[j] = 0.0
                 near_fall_rew_sum[j] = 0.0
+                fall_state_sum[j] = 0.0
                 stand_up_sum[j] = 0.0
                 hold_stable_sum[j] = 0.0
                 cp_error_sum[j] = 0.0
