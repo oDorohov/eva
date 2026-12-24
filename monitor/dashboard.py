@@ -88,7 +88,16 @@ PAGE = """<!doctype html>
   <div class="card" id="logcard"><h3>Журнал</h3><div id="log"></div></div>
 </main>
 <script>
-async function cmd(c){await fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:c})});poll();}
+async function cmd(c){
+ const state=document.getElementById('state');
+ try{
+   const r=await fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({cmd:c})});
+   if(!r.ok)throw new Error('HTTP '+r.status+' — команда недоступна в этом режиме запуска');
+   state.textContent=c==='demo'?'Команда демо отправлена':'Команда отправлена';
+   poll();
+ }catch(e){state.textContent='Ошибка: '+e.message;}
+}
 function draw(cv,vals,color,fill){const c=cv.getContext('2d');const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
  c.clearRect(0,0,W,H);c.strokeStyle='#2a3138';c.strokeRect(.5,.5,W-1,H-1);
  if(!vals.length)return;c.strokeStyle=color;c.lineWidth=1.5;c.beginPath();
