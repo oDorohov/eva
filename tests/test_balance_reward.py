@@ -348,7 +348,7 @@ def test_observation_dimension_and_ppo_compatibility():
     from train.ppo import PPOCfg, make_ppo_optimizer, ppo_update, gae
     cfg = PPOCfg()
     assert cfg.gamma == 0.999
-    assert cfg.lam == 0.97
+    assert cfg.lam == 0.985
     T, B = 8, 2
     buf = {
         "obs": torch.randn(T, B, OBS_DIM),
