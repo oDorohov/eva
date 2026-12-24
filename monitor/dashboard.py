@@ -130,7 +130,7 @@ async function poll(){try{const r=await fetch('/api/metrics');const d=await r.js
  draw(document.getElementById('c8'),d.updates.slice(-400).map(u=>u.ppo_approx_kl??0),'#7fa8d1',false,0,0.5);
  draw(document.getElementById('c10'),d.updates.slice(-400).map(u=>u.ppo_clip_fraction??0),'#d1c07f',false,0,1);
  const fam={};eps.slice(-200).forEach(e=>{if(e.goal_family)fam[e.goal_family]=(fam[e.goal_family]||0)+1;});
- bars(document.getElementById('c9'),Object.keys(fam),Object.values(fam));
+ bars(document.getElementById('c9'),Object.values(fam),Object.keys(fam));
  document.getElementById('cklist').textContent=d.ckpts.join('  ')||'—';
  document.getElementById('log').textContent=d.events.map(e=>`${(e.ts).toFixed(0)} ${e.msg}`).join('\\n');
  document.getElementById('state').textContent=d.run.run_end?'завершён':'работает';
