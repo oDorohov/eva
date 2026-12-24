@@ -137,6 +137,30 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     falls = [0] * n_envs
     pub_cnt = [0] * n_envs
     publish = (worker_id, -1)
+    # Worker не начинает собирать rollout, пока не загрузит именно v0
+    # Trainer. Иначе первый batch будет собран случайной независимой
+    # инициализацией ActorCritic и не будет on-policy относительно learner.
+    policy_version = None
+    while policy_version is None:
+        c = ctrl.poll()
+        if c is None:
+            time.sleep(0.005)
+            continue
+        cmd, ver = c
+        if cmd == "stop":
+            if bus is not None:
+                bus.close()
+            ep_f.close()
+            return
+        if cmd == "publish":
+            publish = (worker_id, ver)
+        elif cmd == "weights" and ver == 0:
+            path = os.path.join(run_dir, "weights", "w_0.npz")
+            data = _load_weights_npz(path)
+            if data is not None:
+                policy.load_state_dict(
+                    {k: torch.as_tensor(v) for k, v in data.items()})
+                policy_version = 0
     paused = False
     ep_ids = [0] * n_envs
     buf = [[] for _ in range(n_envs)]
@@ -220,6 +244,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     if data is not None:
                         policy.load_state_dict(
                             {k: torch.as_tensor(v) for k, v in data.items()})
+                        policy_version = ver
                         waiting[j] = 0
                         applied_any = True
                         max_applied = max(max_applied, ver)
@@ -329,13 +354,16 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                           f"t={time.monotonic():.2f} "
                           f"{hashlib.md5(arr.tobytes()).hexdigest()[:10]}",
                           flush=True)
-                rollout_q.put((worker_id, j, arr))
+                # V(s_T) сохраняется политикой, которая собрала этот
+                # чанк. На terminal transition bootstrap будет замаскирован
+                # done; на обычной границе он необходим для GAE.
+                last_value = policy.value_of(env.observation())
+                rollout_q.put((worker_id, j, arr, last_value))
                 buf[j] = []
-            # Детерминированный гейт весов: ровно раз в gate_steps шагов
-            # (один PPO-update на поток) воркер ждёт веса версии >= m и
-            # применяет их СЕЙЧАС, а не при ближайшем поступлении из
-            # очереди: иначе момент применения зависел бы от таймингов
-            # мониторинга (инвариант T1).
+            # Синхронный on-policy barrier: после полного набора чанков
+            # каждая среда останавливается до публикации следующей версии.
+            # Нельзя молча продолжать со старыми весами: это превращает PPO
+            # в обучение на stale/off-policy данных.
             steps_cnt[j] += 1
             if os.environ.get("EVA_WDBG") and steps_cnt[j] % 64 == 0:
                 print(f"  w{worker_id} env{j} t={time.monotonic():.2f} "
@@ -347,26 +375,7 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                       flush=True)
                 _acc = [0.0, 0.0, 0.0]
             if policy_mode == "ppo" and steps_cnt[j] % gate_steps == 0:
-                # на границе шага применяем ПОСЛЕДНЮЮ версию из pending:
-                # рассылки привязаны к номеру апдейта, и на границе шага
-                # это детерминированно v_{m-1} (v_m рождается апдейтом m,
-                # который ждёт чанк m от этой же среды — он только-что
-                # отправлен). Пустой pending — пропускаем гейт и
-                # продолжаем со старыми весами: ждать нечего, кольцо не
-                # замыкается (старая схема с точным target m-1 ломалась
-                # на потере слотов и на гонках при attach).
-                if pending_weights:
-                    ver = max(pending_weights)
-                    path = os.path.join(run_dir, "weights", f"w_{ver}.npz")
-                    data = _load_weights_npz(path)
-                    if data is not None:
-                        policy.load_state_dict(
-                            {k: torch.as_tensor(v) for k, v in data.items()})
-                        pending_weights = [v for v in pending_weights
-                                           if v > ver][-8:]
-                        if os.environ.get("EVA_WDBG"):
-                            print(f" w{worker_id} env{j} apply v{ver}",
-                                  flush=True)
+                waiting[j] = policy_version + 1
 
 
 def save_ckpt(run_dir, update, episodes, seed, policy=None, stage=0):
@@ -501,12 +510,11 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
             except OSError:
                 pass
 
-    if warm_start:
-        # отдаём стартовые веса воркерам немедленно (v0), чтобы они не
-        # собирали первые чанки случайной политикой
-        broadcast_weights()
-        for ch in wcmds:
-            ch.put("weights", 0)
+    # И чистый старт, и warm-start обязаны начать с одной общей v0.
+    # Worker блокируется на старте до получения этого файла/сообщения.
+    broadcast_weights()
+    for ch in wcmds:
+        ch.put("weights", 0)
 
     def drain():
         nonlocal paused
@@ -622,7 +630,7 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
             t_last = t0
             while True:
                 try:
-                    wid, j, arr = rollout_q.get(timeout=0.5)
+                    wid, j, arr, last_value = rollout_q.get(timeout=0.5)
                 except Exception:
                     drain()          # mailbox проверяется и во время
                     drain_episodes()  # набора rollouts: пауза <= 0.5 с
@@ -633,18 +641,18 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     # кормит чанками, get не таймаутится — и gated-среда
                     # голодала бы вечно
                     if time.monotonic() - t_last > 20:
-                        # streams stuck: кольцевой гейт — снимаем
-                        # ожидания воркеров, апдейт соберётся на
-                        # следующем проходе
-                        for ch in wcmds:
-                            ch.put("gate_release")
-                        break
+                        # При строгом on-policy barrier нельзя снимать
+                        # ожидание и продолжать со старыми весами.
+                        log_rec({"type": "event", "ts": time.time(),
+                                 "msg": "ERROR: PPO rollout stalled; "
+                                        "training stopped without stale update"})
+                        raise StopIteration
                     continue
                 t_last = time.monotonic()
                 if os.environ.get("EVA_WDBG"):
                     print(f"trainer: chunk w{wid}e{j} "
                           f"t={t_last:.2f}", flush=True)
-                streams[(wid, j)].append(arr)
+                streams[(wid, j)].append((arr, float(last_value)))
                 drain_episodes()   # ep_q дренируется на каждом чанке:
                                    # pipe эпизодов иначе забивается и
                                    # воркер встаёт на ep_q.put
@@ -655,19 +663,35 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                          {k: len(v) for k, v in streams.items()})})
             t1 = time.monotonic()
             if all(len(s) >= chunks_per_upd for s in streams.values()):
-                chunks = []
+                # Сначала восстанавливаем отдельную временную последовательность
+                # каждой среды, затем складываем их по batch-оси:
+                # big.shape == (T, n_streams, transition_width).
+                # GAE никогда не проходит из одной среды в другую.
+                stream_rows = []
+                last_values = []
                 for key in sorted(streams):
-                    for _ in range(chunks_per_upd):
-                        chunks.append(streams[key].pop(0))
-                big = np.concatenate(chunks, axis=0)
+                    selected = streams[key][:chunks_per_upd]
+                    stream_rows.append(np.concatenate(
+                        [item[0] for item in selected], axis=0))
+                    last_values.append(selected[-1][1])
+                    del streams[key][:chunks_per_upd]
+                lengths = {rows.shape[0] for rows in stream_rows}
+                if len(lengths) != 1:
+                    raise RuntimeError(
+                        f"inconsistent rollout lengths per stream: {lengths}")
+                big = np.stack(stream_rows, axis=1)
                 obs_end = OBS_DIM
                 act_end = obs_end + ACT_DIM
-                buf = {"obs": torch.as_tensor(big[:, :obs_end]).unsqueeze(1),
-                       "acts": torch.as_tensor(big[:, obs_end:act_end]).unsqueeze(1),
-                       "logp": torch.as_tensor(big[:, act_end]).unsqueeze(1),
-                       "value": torch.as_tensor(big[:, act_end + 1]).unsqueeze(1),
-                       "rew": torch.as_tensor(big[:, act_end + 2]).unsqueeze(1),
-                       "done": torch.as_tensor(big[:, act_end + 3]).unsqueeze(1)}
+                buf = {
+                    "obs": torch.as_tensor(big[:, :, :obs_end]),
+                    "acts": torch.as_tensor(big[:, :, obs_end:act_end]),
+                    "logp": torch.as_tensor(big[:, :, act_end]),
+                    "value": torch.as_tensor(big[:, :, act_end + 1]),
+                    "rew": torch.as_tensor(big[:, :, act_end + 2]),
+                    "done": torch.as_tensor(big[:, :, act_end + 3]),
+                    "last_value": torch.as_tensor(
+                        np.asarray(last_values, dtype=np.float32)),
+                }
                 stats = ppo_update(buf, policy, opt)
                 t2 = time.monotonic()
                 update += 1
@@ -693,6 +717,15 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                          if recent else 0,
                          "stage": curriculum.stage,
                          "ppo_vf": round(stats.get("vf", 0.0), 4),
+                         "ppo_approx_kl": round(stats.get("approx_kl", 0.0), 6),
+                         "ppo_clip_fraction": round(
+                             stats.get("clip_fraction", 0.0), 4),
+                         "ppo_entropy": round(stats.get("ent", 0.0), 4),
+                         "ppo_policy_std": round(stats.get("policy_std", 0.0), 5),
+                         "ppo_mu_abs": round(stats.get("mu_abs", 0.0), 5),
+                         "ppo_action_saturation": round(
+                             stats.get("action_saturation", 0.0), 4),
+                         "ppo_grad_norm": round(stats.get("grad_norm", 0.0), 5),
                          "updates_per_s": round(
                              update / max(time.monotonic() - t_start,
                                           1e-9), 3)})
