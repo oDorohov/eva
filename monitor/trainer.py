@@ -48,13 +48,21 @@ from train.ppo import (ACT_DIM, OBS_DIM, GOAL_DIM, HISTORY_LEN,
                        ActorCritic, PPOCfg, make_ppo_optimizer, action_to_targets,
                        push_history, ppo_update)  # noqa: E402
 from train.goals import (sample_pose_goal, start_pose_episode,
-                         pose_step_reward)  # noqa: E402
+                         pose_step_reward, neutral_stand_goal)  # noqa: E402
 from train.pushes import PushDisturber  # noqa: E402
 from train.stages import (STAGE_NAMES, Curriculum,  # noqa: E402
                           episode_success, initial_pose, step_reward)
 
 FPS = 120
 PUBLISH_HZ = 30
+# Warm-up phase: until the body's recent mean episode life reaches
+# WARMUP_TARGET_S, every goal is the neutral standing goal (see
+# goals.neutral_stand_goal). The policy must own "stand without falling"
+# before pose goals are worth anything: every run so far died in ~1.4 s
+# with success = 0 and upright_total_s = 0, so the pose channel never
+# received a usable gradient.
+WARMUP_TARGET_S = 3.0
+WARMUP_WINDOW = 8
 ROLL_T = 256          # строк transition'ов на один rollout-чанк
 TARGET_ROWS = 2048    # строк transition'ов на один PPO update
 BATCH_EPISODES = 8    # эпизодов на update в stub-режиме
@@ -146,8 +154,14 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
     goal_eps = []
     histories = [np.zeros((HISTORY_LEN, HISTORY_FRAME_DIM), dtype=np.float32)
                  for _ in envs]
+    # Warm-up state: recent episode lives per env; while the mean of the
+    # last WARMUP_WINDOW episodes is below WARMUP_TARGET_S the neutral
+    # standing goal stays active (see WARMUP_TARGET_S above).
+    warmup_lens = [[] for _ in envs]
+    warmup_done = [False] * n_envs
     for e in envs:
-        g, family = sample_pose_goal(e, pose_rng, 0)
+        g = neutral_stand_goal()
+        family = "warmup"
         goals.append(g)
         goal_families.append(family)
         goal_eps.append(start_pose_episode(e, g, family))
@@ -505,6 +519,16 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                 if stage_queues[j]:
                     env_stages[j] = stage_queues[j].pop(0)
                 eps[j] = initial_pose(env_stages[j], env, pose_rng)
+                _dur = float(env.data.time - ep_t0[j])
+                if not warmup_done[j]:
+                    warmup_lens[j].append(_dur)
+                    if (len(warmup_lens[j]) >= WARMUP_WINDOW
+                            and float(np.mean(warmup_lens[j][-WARMUP_WINDOW:]))
+                            >= WARMUP_TARGET_S):
+                        warmup_done[j] = True
+                        print(f"w{worker_id} env{j}: warmup done, mean life "
+                              f"{np.mean(warmup_lens[j][-WARMUP_WINDOW:]):.2f}s"
+                              " -> pose goals on", flush=True)
                 ep_t0[j] = env.data.time
                 was_fallen[j] = env.is_fallen()
                 falls[j] = 0
@@ -543,8 +567,12 @@ def _run_worker(worker_id, n_envs, seed0, ctrl, ep_q, bus_name, run_dir,
                     global_episode_index = (
                         ep_ids[j] * n_workers * n_envs
                         + worker_id * n_envs + j)
-                    goals[j], goal_families[j] = sample_pose_goal(
-                        env, pose_rng, global_episode_index)
+                    if warmup_done[j]:
+                        goals[j], goal_families[j] = sample_pose_goal(
+                            env, pose_rng, global_episode_index)
+                    else:
+                        goals[j] = neutral_stand_goal()
+                        goal_families[j] = "warmup"
                     goal_eps[j] = start_pose_episode(
                         env, goals[j], goal_families[j])
                     histories[j].fill(0.0)
@@ -683,6 +711,17 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                     "checkpoints cannot initialize the goal-conditioned policy")
             policy.load_state_dict(
                 {k: torch.as_tensor(v) for k, v in ck["policy"].items()})
+            # Inherited exploration noise can be wider than the new
+            # default (PPOCfg.init_log_std = log(0.1)); a wide std alone
+            # topples a body that is otherwise stable (probe_support), so
+            # clamp it instead of inheriting it.
+            with torch.no_grad():
+                _std_cap = float(np.log(0.1))
+                if float(policy.log_std.item()) > _std_cap:
+                    policy.log_std.fill_(_std_cap)
+                    log_rec({"type": "event", "ts": time.time(),
+                             "msg": "warm start: clamped log_std to "
+                                    f"exp={0.1}"})
             log_rec({"type": "event", "ts": time.time(),
                      "msg": f"warm start: {os.path.basename(warm_start)} "
                             f"(update {ck.get('update')}, "

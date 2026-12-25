@@ -186,6 +186,24 @@ def sample_pose_goal(env, rng: np.random.Generator,
     return goal, "+".join(sorted(selected))
 
 
+def neutral_stand_goal() -> np.ndarray:
+    """Warm-up task: every joint neutral, root upright at standing height.
+
+    Used before the policy can stand on its own: the pose-error channel
+    then pulls towards the same neutral configuration the body already
+    starts in, and the hold_stable/stand-up channels pay for staying
+    upright, so the first learned skill is simply "do not fall".
+    """
+    goal = np.zeros(GOAL_DIM, dtype=np.float32)
+    goal[JOINT_TARGET] = 0.0
+    goal[JOINT_MASK] = 1.0
+    goal[ROOT_QUAT] = (1.0, 0.0, 0.0, 0.0)
+    goal[ROOT_HEIGHT] = 0.83
+    goal[ROOT_WEIGHT] = 0.75
+    goal[CONTACT_TARGET] = (1.0, 1.0, 0.0, 0.0, 0.0, 0.0)
+    return goal
+
+
 def _goal_errors(env, goal: np.ndarray) -> tuple[float, float, float, float]:
     actual = _angles_to_normalized(env.joint_angles(),
                                    env.joint_lo, env.joint_hi)

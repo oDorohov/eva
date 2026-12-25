@@ -42,7 +42,12 @@ class PPOCfg:
     ent_coef: float = 1e-3
     vf_coef: float = 0.5
     clip_grad: float = 0.5
-    init_log_std: float = np.log(0.2)
+    # 0.1 instead of 0.2: at +/-20% of each joint's range per action the
+    # exploration noise alone toppled the body (mean episode life 1.4 s,
+    # upright_total_s = 0 in every run) while a neutral standing body is
+    # stable in sim (probe_support). Halving the std keeps goal tracking
+    # reachable before the policy owns a stable stance.
+    init_log_std: float = np.log(0.1)
 
 
 class ActorCritic(nn.Module):
