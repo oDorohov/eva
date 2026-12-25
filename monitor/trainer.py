@@ -613,7 +613,8 @@ def save_ckpt(run_dir, update, episodes, seed, policy=None, stage=0):
 def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
                  max_updates, cmd, ep_q, warm_start=None,
                  rollout_q=None,
-                 policy_mode="ppo", pushes=False, ent_coef=None, log=print):
+                 policy_mode="ppo", pushes=False, ent_coef=None,
+                 lr=None, log=print):
     os.makedirs(run_dir, exist_ok=True)
     if os.environ.get("EVA_WDBG"):
         import faulthandler
@@ -658,6 +659,10 @@ def _run_trainer(run_dir, n_workers, n_envs, seed0, bus_name,
         ppo_cfg.ent_coef = ent_coef
         log_rec({"type": "event", "ts": time.time(),
                  "msg": f"ent_coef override: {ent_coef}"})
+    if lr is not None:
+        ppo_cfg.learning_rate = lr
+        log_rec({"type": "event", "ts": time.time(),
+                 "msg": f"learning_rate override: {lr}"})
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     policy = ActorCritic(
         init_log_std=ppo_cfg.init_log_std).to(device)
@@ -1094,11 +1099,15 @@ def main() -> int:
     ap.add_argument("--ent-coef", type=float, default=None,
                     help="override PPO entropy coefficient (exploration "
                          "pressure); default keeps PPOCfg.ent_coef")
+    ap.add_argument("--lr", type=float, default=None,
+                    help="override PPO learning rate; default keeps "
+                         "PPOCfg.learning_rate")
     a = ap.parse_args()
     _run_trainer(a.run_dir, a.workers, a.envs, a.seed, a.bus,
                  a.max_updates, CtrlChannel.create(), Queue(),
                  warm_start=a.warm_start,
-                 policy_mode=a.policy, pushes=a.pushes, ent_coef=a.ent_coef)
+                 policy_mode=a.policy, pushes=a.pushes, ent_coef=a.ent_coef,
+                 lr=a.lr)
     return 0
 
 

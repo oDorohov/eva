@@ -41,6 +41,9 @@ def main() -> int:
     ap.add_argument("--ent-coef", type=float, default=None,
                     help="override PPO entropy coefficient (exploration "
                          "pressure); default keeps PPOCfg.ent_coef")
+    ap.add_argument("--lr", type=float, default=None,
+                    help="override PPO learning rate; default keeps "
+                         "PPOCfg.learning_rate")
     ap.add_argument("--pushes", action="store_true",
                     help="эксперимент «возмущения»: случайные толчки во "
                          "время обучения + награда за активное "
@@ -58,11 +61,11 @@ def main() -> int:
 
     trainer = Process(target=_run_trainer,
                       # позиция 10 = policy_mode ("ppo"), 11 = pushes,
-                      # 12 = ent_coef: процесс стартует через args-кортеж,
-                      # не kwargs
+                      # 12 = ent_coef, 13 = lr: процесс стартует через
+                      # args-кортеж, не kwargs
                       args=(run_dir, a.workers, a.envs, a.seed, bus_train.name,
                             10 ** 9, cmd_q, ep_q, a.warm_start, None, "ppo",
-                            a.pushes, a.ent_coef),
+                            a.pushes, a.ent_coef, a.lr),
                       daemon=False)
     trainer.start()
 
